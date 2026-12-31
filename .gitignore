@@ -32,8 +32,9 @@ yarn-error.log*
 .env*
 !.env.example
 
-# firebase service account & local keys (NEVER commit)
+# firebase service account, backups & local keys (NEVER commit)
 /keys/
+/backups/
 *.adminsdk*.json
 
 # vercel
