@@ -16,7 +16,14 @@ import {
 import { UserProfile } from "@/types/tracker";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore - ESM helper script tested directly
-import { listAllDocs } from "../scripts/firestore-rest-helpers.mjs";
+import {
+  decodeDocument,
+  encodeDocumentFields,
+  listAllDocs,
+} from "../scripts/firestore-rest-helpers.mjs";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore - ESM rollback script tested directly
+import { copyHabitLogsBackToLegacyLogs } from "../scripts/rollback-habitlogs-to-logs.mjs";
 
 const DEFAULT_PROFILE: UserProfile = {
   schemaVersion: 2,
@@ -330,5 +337,78 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     expect(gitignore).toMatch(/^\/keys\/$/m);
     expect(gitignore).toMatch(/^\/backups\/$/m);
     expect(gitignore).toMatch(/^\*\.adminsdk\*\.json$/m);
+  });
+
+  it("rollback copyHabitLogsBackToLegacyLogs copies post-cutover habitLogs back to logs/ without deleting habitLogs/", async () => {
+    const patchedBodies: Array<{ url: string; body: Record<string, unknown> }> =
+      [];
+    const deletedUrls: string[] = [];
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === "string" ? input : input.toString();
+      const method = init?.method || "GET";
+      if (method === "DELETE") {
+        deletedUrls.push(urlStr);
+        return new Response("{}", { status: 200 });
+      }
+      if (method === "PATCH") {
+        patchedBodies.push({
+          url: urlStr,
+          body: JSON.parse(String(init?.body || "{}")),
+        });
+        return new Response("{}", { status: 200 });
+      }
+      if (urlStr.includes("/habitLogs")) {
+        return new Response(
+          JSON.stringify({
+            documents: [
+              {
+                name: "projects/p/databases/(default)/documents/users/u1/habitLogs/2027-01-03__read",
+                fields: encodeDocumentFields({
+                  schemaVersion: 2,
+                  habitId: "read",
+                  date: "2027-01-03",
+                  habitType: "count",
+                  value: 7,
+                  minTargetSnapshot: 3,
+                  stretchTargetSnapshot: 10,
+                  note: "Post-cutover entry",
+                  updatedAt: "2027-01-03T18:00:00.000Z",
+                }),
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ documents: [] }), { status: 200 });
+    }) as typeof fetch;
+
+    const result = await copyHabitLogsBackToLegacyLogs({
+      firestoreBase:
+        "https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents",
+      uid: "u1",
+      token: "tok",
+      fetchImpl: mockFetch,
+    });
+
+    expect(result).toEqual({
+      habitLogsRead: 1,
+      copiedEntries: 1,
+      datesUpdated: 1,
+    });
+    expect(deletedUrls).toEqual([]);
+    expect(patchedBodies).toHaveLength(1);
+    expect(patchedBodies[0].url).toContain("/users/u1/logs/2027-01-03");
+    const decoded = decodeDocument({
+      name: "projects/p/databases/(default)/documents/users/u1/logs/2027-01-03",
+      fields: patchedBodies[0].body.fields,
+    }) as unknown as { entries: Record<string, unknown> };
+    expect(decoded.entries.read).toEqual({
+      completed: true,
+      value: 7,
+      note: "Post-cutover entry",
+      updatedAt: "2027-01-03T18:00:00.000Z",
+    });
   });
 });
