@@ -86,6 +86,10 @@ interface TrackerContextValue {
 
 const TrackerContext = createContext<TrackerContextValue | null>(null);
 
+function getUserEmail(u: User): string {
+  return (u.email || u.providerData?.[0]?.email || "").trim().toLowerCase();
+}
+
 function formatFirestoreError(err: unknown): string {
   const code =
     typeof err === "object" && err !== null && "code" in err
@@ -130,31 +134,17 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Handle Google redirect sign-in result (used when popup is blocked on mobile/PWA)
+  // Handle redirect auth + auth state listener (strictly locked to ALLOWED_EMAIL)
   useEffect(() => {
-    getRedirectResult(auth)
-      .then(async (res) => {
-        if (
-          res?.user &&
-          (res.user.email || "").trim().toLowerCase() !== ALLOWED_EMAIL
-        ) {
-          await firebaseSignOut(auth);
-          setAuthError(
-            `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
-          );
-        }
-      })
-      .catch((err) => {
-        const msg = err instanceof Error ? err.message : "Sign-in failed.";
-        setAuthError(msg.replace("Firebase: ", ""));
-      });
-  }, []);
+    let active = true;
+    let redirectDone = false;
+    let latestUser: User | null | undefined = undefined;
 
-  // Auth listener (strictly locked to ALLOWED_EMAIL)
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
-      if (u && (u.email || "").trim().toLowerCase() !== ALLOWED_EMAIL) {
+    const finalize = async (u: User | null) => {
+      if (!active) return;
+      if (u && getUserEmail(u) !== ALLOWED_EMAIL) {
         await firebaseSignOut(auth);
+        if (!active) return;
         setUser(null);
         setAuthError(
           `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
@@ -163,9 +153,48 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setUser(u);
-      setAuthLoading(false);
+      if (redirectDone) {
+        setAuthLoading(false);
+      }
+    };
+
+    getRedirectResult(auth)
+      .then(async (res) => {
+        if (!active) return;
+        if (res?.user) {
+          if (getUserEmail(res.user) !== ALLOWED_EMAIL) {
+            await firebaseSignOut(auth);
+            setUser(null);
+            setAuthError(
+              `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
+            );
+          } else {
+            setUser(res.user);
+          }
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const msg = err instanceof Error ? err.message : "Sign-in failed.";
+        setAuthError(msg.replace("Firebase: ", ""));
+      })
+      .finally(() => {
+        if (!active) return;
+        redirectDone = true;
+        if (latestUser !== undefined) {
+          setAuthLoading(false);
+        }
+      });
+
+    const unsub = onAuthStateChanged(auth, (u) => {
+      latestUser = u;
+      finalize(u);
     });
-    return () => unsub();
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   // Seed initial user profile & "No Junk Food Today" habit deterministically on first login
@@ -296,7 +325,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const res = await signInWithPopup(auth, googleProvider);
-      if ((res.user.email || "").trim().toLowerCase() !== ALLOWED_EMAIL) {
+      if (getUserEmail(res.user) !== ALLOWED_EMAIL) {
         await firebaseSignOut(auth);
         throw new Error(
           `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
