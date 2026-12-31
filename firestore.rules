@@ -175,6 +175,15 @@ service cloud.firestore {
         && isIsoString(d.updatedAt);
     }
 
+    function isValidDayNote(dateId, d) {
+      return isDateKey(dateId)
+        && d.date == dateId
+        && (d.mood == null || d.mood in ['great', 'good', 'neutral', 'low', 'tough'])
+        && d.note is string
+        && d.note.size() <= 1000
+        && isIsoString(d.updatedAt);
+    }
+
     // Explicit per-collection rules (no recursive {document=**} allow rule)
     match /users/{userId} {
       allow read: if isOwner(userId);
@@ -227,6 +236,12 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidWeeklyReview(weekId, request.resource.data);
         allow delete: if false;
+      }
+
+      match /dayNotes/{dateId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidDayNote(dateId, request.resource.data);
+        allow delete: if isOwner(userId);
       }
 
       match /migrations/{migrationId} {

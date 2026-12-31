@@ -173,3 +173,12 @@ export interface WeeklyReview {
   noteForNextWeek: string;
   updatedAt: string;
 }
+
+export type JournalMood = "great" | "good" | "neutral" | "low" | "tough";
+
+export interface DayNote {
+  date: string; // YYYY-MM-DD
+  mood: JournalMood | null;
+  note: string;
+  updatedAt: string;
+}

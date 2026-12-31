@@ -20,6 +20,7 @@ import {
 } from "@/lib/themes";
 import { MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { DailyJournalEditor } from "./DailyJournalEditor";
 import { Calendar, CheckCircle2, MoonStar, Sparkles } from "lucide-react";
 
 const MONTHS = [
@@ -49,6 +50,7 @@ export function ContributionHeatmap({
     logsByDate,
     restDays,
     restDaysByDate,
+    dayNotes,
     toggleRestDay,
     profile,
     availableYears,
@@ -61,6 +63,7 @@ export function ContributionHeatmap({
     total: number;
     stretch: number;
     isRestDay: boolean;
+    hasJournal: boolean;
   } | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -141,8 +144,8 @@ export function ContributionHeatmap({
                   hoveredInfo.stretch > 0
                     ? ` · ${hoveredInfo.stretch} stretch`
                     : ""
-                }`
-              : "Tap or arrow-navigate any square to inspect that day's log"}
+                }${hoveredInfo.hasJournal ? " · Journal" : ""}`
+              : "Tap or arrow-navigate any square to inspect that day's log & journal"}
           </p>
         </div>
 
@@ -208,6 +211,7 @@ export function ContributionHeatmap({
                       restDaysByDate
                     );
                     const isToday = dateKey === todayKey;
+                    const hasJournal = Boolean(dayNotes[dateKey]);
                     const bg = stats.isRestDay
                       ? "var(--hm-rest)"
                       : theme.levels[stats.level];
@@ -227,17 +231,20 @@ export function ContributionHeatmap({
                             total: stats.totalActive,
                             stretch: stats.stretchCount,
                             isRestDay: stats.isRestDay,
+                            hasJournal,
                           })
                         }
                         onMouseLeave={() => setHoveredInfo(null)}
                         aria-label={`${formatDisplayDate(dateKey)}: Level ${stats.level}${
                           stats.isRestDay ? ", Rest Day" : ""
-                        }, ${stats.completedCount} of ${stats.totalActive} due habits`}
+                        }${hasJournal ? ", Journal note" : ""}, ${stats.completedCount} of ${stats.totalActive} due habits`}
                         className={`relative flex h-[11px] w-[11px] items-center justify-center rounded-[2px] border text-[7px] font-bold transition-transform hover:scale-125 focus-visible:outline-2 focus-visible:outline-[var(--tone-sky)] ${
                           isToday
                             ? "border-[var(--text-primary)] ring-1 ring-[var(--tone-green)]"
                             : stats.isRestDay
                             ? "border-[var(--hm-rest-border)] text-[var(--hm-rest-border)]"
+                            : hasJournal
+                            ? "border-[var(--tone-sky)]"
                             : stats.level === 4
                             ? "border-[var(--text-primary)]/40"
                             : "border-[var(--border-muted)]/80"
@@ -406,6 +413,8 @@ export function ContributionHeatmap({
                 );
               })
             )}
+
+            <DailyJournalEditor dateKey={selectedDate} />
 
             <div className="flex items-center justify-end gap-2 pt-2 text-xs text-[var(--text-secondary)]">
               <Calendar className="h-3.5 w-3.5" />

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   CURRENT_SCHEMA_VERSION,
+  DayNote,
   Goal,
   GoalMilestone,
   GoalPeriod,
@@ -554,6 +555,39 @@ export function normalizeWeeklyReview(
     highlight: typeof raw.highlight === "string" ? raw.highlight : "",
     noteForNextWeek:
       typeof raw.noteForNextWeek === "string" ? raw.noteForNextWeek : "",
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+export const journalMoodSchema = z.enum([
+  "great",
+  "good",
+  "neutral",
+  "low",
+  "tough",
+]);
+
+export const dayNoteSchema = z.object({
+  date: dateKeySchema,
+  mood: journalMoodSchema.nullable().default(null),
+  note: z.string().max(1000).default(""),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export function normalizeDayNote(
+  dateId: string,
+  raw: Record<string, unknown>
+): DayNote | null {
+  if (!isValidDateKey(dateId)) return null;
+  const moodParsed = journalMoodSchema.safeParse(raw.mood);
+  const parsed = dayNoteSchema.safeParse({
+    date: dateId,
+    mood: moodParsed.success ? moodParsed.data : null,
+    note: typeof raw.note === "string" ? raw.note : "",
     updatedAt:
       typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
         ? raw.updatedAt

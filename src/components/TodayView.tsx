@@ -15,6 +15,7 @@ import {
 } from "@/lib/scoring";
 import { AppTabId, Habit, MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { DailyJournalEditor } from "./DailyJournalEditor";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
   AlarmClock,
@@ -442,6 +443,8 @@ export function TodayView({
           </div>
         )}
       </section>
+
+      <DailyJournalEditor dateKey={todayKey} compact />
 
       <ModalDialog
         open={loggingHabit !== null}

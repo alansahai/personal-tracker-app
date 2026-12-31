@@ -35,9 +35,11 @@ import {
 import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
   CURRENT_SCHEMA_VERSION,
+  DayNote,
   Goal,
   Habit,
   HabitLog,
+  JournalMood,
   MAX_REST_DAYS_PER_MONTH,
   PlannerTask,
   RestDay,
@@ -51,6 +53,7 @@ import {
   toLocalDateKey,
 } from "@/lib/dates";
 import {
+  normalizeDayNote,
   normalizeGoal,
   normalizeHabit,
   normalizeHabitLog,
@@ -171,6 +174,12 @@ interface TrackerContextValue {
   deleteGoal: (id: string) => Promise<void>;
   weeklyReviews: Record<string, WeeklyReview>;
   saveWeeklyReview: (review: Omit<WeeklyReview, "updatedAt">) => Promise<void>;
+  dayNotes: Record<string, DayNote>;
+  saveDayNote: (
+    dateKey: string,
+    note: string,
+    mood: JournalMood | null
+  ) => Promise<void>;
   runMigrationDryRun: () => Promise<MigrationDryRunReport>;
   applyMigration: (
     plan: MigrationDryRunReport
@@ -218,6 +227,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [weeklyReviews, setWeeklyReviews] = useState<Record<string, WeeklyReview>>({});
+  const [dayNotes, setDayNotes] = useState<Record<string, DayNote>>({});
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [hasPendingWrites, setHasPendingWrites] = useState<boolean>(false);
   const [undoAction, setUndoAction] = useState<UndoActionState | null>(null);
@@ -476,6 +486,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setTasks([]);
       setGoals([]);
       setWeeklyReviews({});
+      setDayNotes({});
       setHasPendingWrites(false);
       setDataError(null);
       return;
@@ -645,7 +656,34 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    return () => unsubHabitLogs();
+    const unsubDayNotes = onSnapshot(
+      query(
+        collection(db, "users", uid, "dayNotes"),
+        where("date", ">=", startBound),
+        where("date", "<=", endBound)
+      ),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const map: Record<string, DayNote> = {};
+        for (const d of snap.docs) {
+          const parsed = normalizeDayNote(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) map[parsed.date] = parsed;
+        }
+        setDayNotes(map);
+      },
+      (err) => {
+        setDataError(formatFirestoreError(err));
+      }
+    );
+
+    return () => {
+      unsubHabitLogs();
+      unsubDayNotes();
+    };
   }, [user, selectedYear]);
 
   const signInWithGoogle = async () => {
@@ -1156,6 +1194,27 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const saveDayNote = async (
+    dateKey: string,
+    note: string,
+    mood: JournalMood | null
+  ) => {
+    if (!user) return;
+    const cleanNote = note.trim();
+    const ref = doc(db, "users", user.uid, "dayNotes", dateKey);
+    if (!cleanNote && !mood) {
+      await runWrite(() => deleteDoc(ref));
+      return;
+    }
+    const payload: DayNote = {
+      date: dateKey,
+      mood,
+      note: cleanNote,
+      updatedAt: new Date().toISOString(),
+    };
+    await runWrite(() => setDoc(ref, payload));
+  };
+
   const runMigrationDryRun = async () => {
     if (!user) {
       throw new Error("Must be signed in to run migration dry run.");
@@ -1229,6 +1288,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         deleteGoal,
         weeklyReviews,
         saveWeeklyReview,
+        dayNotes,
+        saveDayNote,
         runMigrationDryRun,
         applyMigration,
         importBackupJson,

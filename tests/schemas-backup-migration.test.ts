@@ -5,6 +5,9 @@ import {
   backupFileSchema,
   habitLogSchema,
   habitSchema,
+  normalizeDayNote,
+  normalizeGoal,
+  normalizeWeeklyReview,
   plannerTaskSchema,
 } from "@/lib/schemas";
 import { buildMigrationDryRunPlan } from "@/lib/migration";
@@ -410,5 +413,48 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
       note: "Post-cutover entry",
       updatedAt: "2027-01-03T18:00:00.000Z",
     });
+  });
+
+  it("normalizes DayNote, WeeklyReview, and Goal schemas safely", () => {
+    const validNote = normalizeDayNote("2027-01-10", {
+      mood: "great",
+      note: "Closed sprint cleanly",
+      updatedAt: "2027-01-10T21:00:00.000Z",
+    });
+    expect(validNote?.mood).toBe("great");
+    expect(validNote?.note).toBe("Closed sprint cleanly");
+
+    const invalidDateNote = normalizeDayNote("2027-02-30", {
+      mood: "good",
+      note: "Invalid date",
+    });
+    expect(invalidDateNote).toBeNull();
+
+    const weirdMoodNote = normalizeDayNote("2027-01-11", {
+      mood: "unknown",
+      note: "Mood optional",
+      updatedAt: "2027-01-11T10:00:00.000Z",
+    });
+    expect(weirdMoodNote?.mood).toBeNull();
+
+    const review = normalizeWeeklyReview("2027-W02", {
+      startKey: "2027-01-11",
+      endKey: "2027-01-17",
+      highlight: "Consistent mornings",
+      noteForNextWeek: "Prep Sunday night",
+      updatedAt: "2027-01-17T20:00:00.000Z",
+    });
+    expect(review?.weekKey).toBe("2027-W02");
+    expect(normalizeWeeklyReview("bad-week", {})).toBeNull();
+
+    const goal = normalizeGoal("g1", {
+      title: "Read 12 books",
+      year: 2027,
+      period: "annual",
+      targetDate: "2027-12-31",
+      milestones: [{ id: "m1", title: "Book 1", done: true }],
+    });
+    expect(goal.period).toBe("annual");
+    expect(goal.milestones).toHaveLength(1);
   });
 });
