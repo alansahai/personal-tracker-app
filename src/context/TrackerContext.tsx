@@ -27,7 +27,7 @@ import {
   query,
   orderBy,
 } from "firebase/firestore";
-import { auth, db, googleProvider } from "@/lib/firebase";
+import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
   UserProfile,
   Habit,
@@ -51,6 +51,7 @@ const DEFAULT_PROFILE: UserProfile = {
 interface TrackerContextValue {
   user: User | null;
   authLoading: boolean;
+  authError: string | null;
   dataLoading: boolean;
   profile: UserProfile;
   habits: Habit[];
@@ -84,6 +85,7 @@ const TrackerContext = createContext<TrackerContextValue | null>(null);
 export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [habits, setHabits] = useState<Habit[]>([]);
@@ -107,9 +109,18 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Auth listener
+  // Auth listener (strictly locked to ALLOWED_EMAIL)
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      if (u && (u.email || "").trim().toLowerCase() !== ALLOWED_EMAIL) {
+        await firebaseSignOut(auth);
+        setUser(null);
+        setAuthError(
+          `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
+        );
+        setAuthLoading(false);
+        return;
+      }
       setUser(u);
       setAuthLoading(false);
     });
@@ -204,15 +215,34 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   }, [user, ensureInitialSeed]);
 
   const signInWithGoogle = async () => {
-    await signInWithPopup(auth, googleProvider);
+    setAuthError(null);
+    const res = await signInWithPopup(auth, googleProvider);
+    if ((res.user.email || "").trim().toLowerCase() !== ALLOWED_EMAIL) {
+      await firebaseSignOut(auth);
+      throw new Error(
+        `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
+      );
+    }
   };
 
   const signInWithEmail = async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email, password);
+    setAuthError(null);
+    if (email.trim().toLowerCase() !== ALLOWED_EMAIL) {
+      throw new Error(
+        `Access denied. Only ${ALLOWED_EMAIL} is authorized to sign in.`
+      );
+    }
+    await signInWithEmailAndPassword(auth, email.trim(), password);
   };
 
   const signUpWithEmail = async (email: string, password: string) => {
-    await createUserWithEmailAndPassword(auth, email, password);
+    setAuthError(null);
+    if (email.trim().toLowerCase() !== ALLOWED_EMAIL) {
+      throw new Error(
+        `Access denied. Only ${ALLOWED_EMAIL} is authorized to register.`
+      );
+    }
+    await createUserWithEmailAndPassword(auth, email.trim(), password);
   };
 
   const signOut = async () => {
@@ -314,6 +344,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         authLoading,
+        authError,
         dataLoading,
         profile,
         habits,

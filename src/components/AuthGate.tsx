@@ -2,19 +2,21 @@
 
 import React, { useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
-import { Flame, Lock, Mail, Sparkles } from "lucide-react";
+import { ALLOWED_EMAIL } from "@/lib/firebase";
+import { Flame, Lock, Mail, ShieldCheck, Sparkles } from "lucide-react";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const {
     user,
     authLoading,
+    authError,
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
   } = useTracker();
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(ALLOWED_EMAIL);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -43,6 +45,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (user) {
     return <>{children}</>;
   }
+
+  const displayError = error || authError;
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,7 +84,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--bg-canvas)] px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-7 shadow-xl">
-        <div className="mb-6 flex items-center gap-3">
+        <div className="mb-5 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
             <Flame className="h-6 w-6" />
           </div>
@@ -92,6 +96,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               GitHub-style 365-day habit &amp; deadline portfolio
             </p>
           </div>
+        </div>
+
+        <div className="mb-5 flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>
+            Private workspace locked to{" "}
+            <strong className="font-mono-num">{ALLOWED_EMAIL}</strong>
+          </span>
         </div>
 
         <button
@@ -116,7 +128,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               htmlFor="auth-email"
               className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
             >
-              Email
+              Authorized Email
             </label>
             <div className="relative">
               <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
@@ -127,7 +139,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="alan@example.com"
+                placeholder={ALLOWED_EMAIL}
                 className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] py-2.5 pr-3 pl-9 text-sm outline-none transition focus:border-emerald-500"
               />
             </div>
@@ -158,9 +170,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          {error && (
+          {displayError && (
             <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
-              {error}
+              {displayError}
             </div>
           )}
 
@@ -173,12 +185,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               ? "Connecting..."
               : mode === "signin"
               ? "Sign In"
-              : "Create Account"}
+              : "Create Owner Account"}
           </button>
         </form>
 
         <p className="mt-4 text-center text-xs text-[var(--text-secondary)]">
-          {mode === "signin" ? "First time here?" : "Already have an account?"}{" "}
+          {mode === "signin" ? "First time setting up password?" : "Already registered?"}{" "}
           <button
             type="button"
             onClick={() => {
@@ -187,7 +199,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             }}
             className="font-medium text-emerald-400 hover:underline"
           >
-            {mode === "signin" ? "Create account" : "Sign in"}
+            {mode === "signin" ? "Set password" : "Sign in"}
           </button>
         </p>
       </div>

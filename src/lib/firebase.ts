@@ -23,9 +23,19 @@ const firebaseConfig = {
     process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || "G-2PB16HCV9E",
 };
 
+const ALLOWED_EMAIL = (
+  process.env.NEXT_PUBLIC_ALLOWED_EMAIL || "alansahai123@gmail.com"
+)
+  .trim()
+  .toLowerCase();
+
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  login_hint: ALLOWED_EMAIL,
+  prompt: "select_account",
+});
 
-export { app, auth, db, googleProvider };
+export { app, auth, db, googleProvider, ALLOWED_EMAIL };
