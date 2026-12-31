@@ -1,0 +1,240 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useTracker } from "@/context/TrackerContext";
+import { computeStreaks } from "@/lib/scoring";
+import { formatShortDate, getDeadlineStatus } from "@/lib/dates";
+import { QuickLogBar } from "./QuickLogBar";
+import { ContributionHeatmap } from "./ContributionHeatmap";
+import { MonthlyRecapCard } from "./MonthlyRecapCard";
+import {
+  ArrowRight,
+  CalendarClock,
+  CheckCircle2,
+  Flame,
+  Pin,
+  Target,
+  Trophy,
+} from "lucide-react";
+
+export function DashboardView({
+  onNavigate,
+}: {
+  onNavigate: (tab: "dashboard" | "habits" | "tasks" | "settings") => void;
+}) {
+  const { profile, habits, logsByDate, tasks } = useTracker();
+  const [year, setYear] = useState<number>(profile.targetYear || 2027);
+
+  const overallStreaks = useMemo(
+    () => computeStreaks(habits, logsByDate),
+    [habits, logsByDate]
+  );
+
+  const activeHabits = useMemo(
+    () => habits.filter((h) => !h.archived),
+    [habits]
+  );
+
+  const pinnedHabits = useMemo(() => {
+    const pinned = activeHabits.filter((h) => h.pinned);
+    return pinned.length > 0 ? pinned.slice(0, 6) : activeHabits.slice(0, 4);
+  }, [activeHabits]);
+
+  const upcomingTasks = useMemo(
+    () =>
+      tasks
+        .filter((t) => !t.completed)
+        .sort((a, b) => a.deadline.localeCompare(b.deadline))
+        .slice(0, 4),
+    [tasks]
+  );
+
+  const initials = profile.displayName
+    .split(" ")
+    .map((n) => n[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <div className="space-y-5">
+      {/* GitHub-style Portfolio Header */}
+      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-emerald-500/15 text-xl font-bold text-emerald-400">
+              {initials || "AS"}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-bold tracking-tight">
+                  {profile.displayName}
+                </h1>
+                <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-mono-num text-xs text-[var(--text-secondary)]">
+                  {profile.handle}
+                </span>
+                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-num text-[11px] font-semibold text-emerald-400">
+                  2027 Focus
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+                {profile.motto}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 sm:shrink-0">
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-emerald-400">
+                <Flame className="h-4 w-4" />
+                {overallStreaks.current}d
+              </p>
+              <p className="text-[10px] text-[var(--text-secondary)]">Streak</p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-amber-300">
+                <Trophy className="h-4 w-4" />
+                {overallStreaks.longest}d
+              </p>
+              <p className="text-[10px] text-[var(--text-secondary)]">Best</p>
+            </div>
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold">
+                <Target className="h-4 w-4 text-sky-400" />
+                {activeHabits.length}
+              </p>
+              <p className="text-[10px] text-[var(--text-secondary)]">Habits</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5-Second Quick Log Bar */}
+      <QuickLogBar />
+
+      {/* 365-Day GitHub Contribution Heatmap */}
+      <ContributionHeatmap year={year} onYearChange={setYear} />
+
+      {/* Pinned Yearly Goals (like GitHub Pinned Repos) */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Pin className="h-4 w-4 text-emerald-400" />
+            <h2 className="text-sm font-semibold">Pinned 2027 Goals</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("habits")}
+            className="flex items-center gap-1 text-xs font-medium text-emerald-400 hover:underline"
+          >
+            Manage habits <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {pinnedHabits.map((habit) => {
+            const streaks = computeStreaks(habits, logsByDate, habit.id);
+            const pct = Math.min(
+              100,
+              Math.round((streaks.totalDays / 365) * 100)
+            );
+            return (
+              <div
+                key={habit.id}
+                className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-semibold">
+                      {habit.title}
+                    </h3>
+                    {habit.description && (
+                      <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+                        {habit.description}
+                      </p>
+                    )}
+                  </div>
+                  <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono-num text-[11px] font-medium text-emerald-400">
+                    {streaks.current}d streak
+                  </span>
+                </div>
+
+                <div className="mt-3">
+                  <div className="mb-1 flex justify-between font-mono-num text-[11px] text-[var(--text-secondary)]">
+                    <span>{streaks.totalDays} / 365 days</span>
+                    <span>{pct}%</span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Monthly Recap Card */}
+      <MonthlyRecapCard year={year} />
+
+      {/* Upcoming Deadlines Snapshot */}
+      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CalendarClock className="h-4 w-4 text-sky-400" />
+            <h2 className="text-sm font-semibold">Upcoming Deadlines</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate("tasks")}
+            className="flex items-center gap-1 text-xs font-medium text-emerald-400 hover:underline"
+          >
+            Open planner <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {upcomingTasks.length === 0 ? (
+          <p className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            All caught up! No pending deadlines.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {upcomingTasks.map((t) => {
+              const status = getDeadlineStatus(t.deadline);
+              return (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{t.title}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {t.tag} · {formatShortDate(t.deadline.split("T")[0])}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 font-mono-num font-semibold ${
+                      status.urgency === "overdue"
+                        ? "text-rose-400"
+                        : status.urgency === "today"
+                        ? "text-amber-300"
+                        : status.urgency === "soon"
+                        ? "text-sky-400"
+                        : "text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    {status.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,659 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useTracker } from "@/context/TrackerContext";
+import { computeStreaks } from "@/lib/scoring";
+import { toLocalDateKey } from "@/lib/dates";
+import { Habit, HabitType } from "@/types/tracker";
+import { ModalDialog } from "./ModalDialog";
+import {
+  Archive,
+  ArchiveRestore,
+  CheckCircle2,
+  Edit3,
+  Flame,
+  Pin,
+  Plus,
+  ShieldAlert,
+  Sparkles,
+  Trophy,
+} from "lucide-react";
+
+export function HabitTrackerView() {
+  const {
+    habits,
+    logsByDate,
+    addHabit,
+    updateHabit,
+    toggleArchiveHabit,
+    logHabitForDate,
+  } = useTracker();
+
+  const [selectedDate, setSelectedDate] = useState<string>(
+    toLocalDateKey(new Date())
+  );
+  const [showArchived, setShowArchived] = useState(false);
+
+  // Add/Edit Habit Modal state
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [type, setType] = useState<HabitType>("boolean");
+  const [unit, setUnit] = useState("pages");
+  const [minTarget, setMinTarget] = useState("3");
+  const [stretchTarget, setStretchTarget] = useState("10");
+  const [pinned, setPinned] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  // Protected Archive Confirmation Modal
+  const [archiveTarget, setArchiveTarget] = useState<Habit | null>(null);
+
+  // Quantitative Log Modal
+  const [logTarget, setLogTarget] = useState<Habit | null>(null);
+  const [logValue, setLogValue] = useState("0");
+  const [logNote, setLogNote] = useState("");
+
+  const activeHabits = useMemo(
+    () => habits.filter((h) => !h.archived),
+    [habits]
+  );
+  const archivedHabits = useMemo(
+    () => habits.filter((h) => h.archived),
+    [habits]
+  );
+
+  const openNewHabit = () => {
+    setEditingHabit(null);
+    setTitle("");
+    setDescription("");
+    setType("count");
+    setUnit("pages");
+    setMinTarget("3");
+    setStretchTarget("10");
+    setPinned(true);
+    setEditorOpen(true);
+  };
+
+  const openEditHabit = (h: Habit) => {
+    setEditingHabit(h);
+    setTitle(h.title);
+    setDescription(h.description);
+    setType(h.type);
+    setUnit(h.unit);
+    setMinTarget(String(h.minTarget));
+    setStretchTarget(String(h.stretchTarget || h.minTarget));
+    setPinned(h.pinned);
+    setEditorOpen(true);
+  };
+
+  const handleSaveHabit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) return;
+    setSaving(true);
+    try {
+      const minNum =
+        type === "boolean" ? 1 : Math.max(1, Number(minTarget) || 1);
+      const stretchNum =
+        type === "boolean"
+          ? 1
+          : Math.max(minNum, Number(stretchTarget) || minNum);
+      const payload = {
+        title: title.trim(),
+        description: description.trim(),
+        type,
+        unit: type === "boolean" ? "day" : unit.trim() || "units",
+        minTarget: minNum,
+        stretchTarget: stretchNum,
+        pinned,
+      };
+      if (editingHabit) {
+        await updateHabit(editingHabit.id, payload);
+      } else {
+        await addHabit(payload);
+      }
+      setEditorOpen(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openLogModal = (habit: Habit) => {
+    const existing = logsByDate[selectedDate]?.entries?.[habit.id];
+    setLogTarget(habit);
+    setLogValue(String(existing?.value ?? habit.minTarget));
+    setLogNote(existing?.note ?? "");
+  };
+
+  const handleSaveLog = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!logTarget) return;
+    const numeric = Math.max(0, Number(logValue) || 0);
+    await logHabitForDate(selectedDate, logTarget.id, {
+      completed: numeric >= logTarget.minTarget,
+      value: numeric,
+      note: logNote.trim(),
+    });
+    setLogTarget(null);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight">
+            2027 Habits &amp; Yearly Goals
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Commitments are protected—habits can be edited or archived, never
+            deleted.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="Log date"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-xs outline-none focus:border-emerald-500"
+          />
+          <button
+            type="button"
+            onClick={openNewHabit}
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+          >
+            <Plus className="h-4 w-4" />
+            New Habit
+          </button>
+        </div>
+      </div>
+
+      {/* Active Habits Grid */}
+      {activeHabits.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center">
+          <p className="text-sm font-medium">No active habits yet.</p>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Add your first 365-day commitment to start filling your 2027
+            heatmap.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {activeHabits.map((habit) => {
+            const entry = logsByDate[selectedDate]?.entries?.[habit.id];
+            const streaks = computeStreaks(habits, logsByDate, habit.id);
+            const metMin =
+              entry &&
+              (habit.type === "boolean"
+                ? entry.completed
+                : entry.completed && entry.value >= habit.minTarget);
+            const metStretch =
+              entry &&
+              metMin &&
+              habit.type !== "boolean" &&
+              habit.stretchTarget > habit.minTarget &&
+              entry.value >= habit.stretchTarget;
+
+            // Total accumulated units
+            const totalUnits = Object.values(logsByDate).reduce((sum, dl) => {
+              const e = dl.entries?.[habit.id];
+              return sum + (e?.value || 0);
+            }, 0);
+
+            return (
+              <article
+                key={habit.id}
+                className="flex flex-col justify-between rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--text-secondary)]/50"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="truncate text-sm font-semibold">
+                          {habit.title}
+                        </h3>
+                        {habit.pinned && (
+                          <Pin className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        )}
+                      </div>
+                      {habit.description && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">
+                          {habit.description}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditHabit(habit)}
+                        aria-label={`Edit ${habit.title}`}
+                        className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setArchiveTarget(habit)}
+                        aria-label={`Archive ${habit.title}`}
+                        className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-amber-500/10 hover:text-amber-400"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Stats row */}
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center gap-1 font-mono-num text-emerald-400">
+                      <Flame className="h-3.5 w-3.5" />
+                      {streaks.current}d streak
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono-num">
+                      <Trophy className="h-3.5 w-3.5 text-amber-400" />
+                      Best {streaks.longest}d
+                    </span>
+                    <span className="font-mono-num">
+                      {streaks.totalDays}/365 days
+                    </span>
+                    {habit.type !== "boolean" && (
+                      <span className="font-mono-num">
+                        Total: {totalUnits} {habit.unit}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Target info */}
+                  {habit.type !== "boolean" && (
+                    <div className="mt-2.5 flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                      <span className="rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 font-mono-num">
+                        Min: {habit.minTarget} {habit.unit}
+                      </span>
+                      {habit.stretchTarget > habit.minTarget && (
+                        <span className="rounded-md bg-amber-500/10 px-2 py-0.5 font-mono-num text-amber-300">
+                          Stretch: {habit.stretchTarget} {habit.unit}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {entry?.note && (
+                    <p className="mt-2 rounded-lg bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)]">
+                      &ldquo;{entry.note}&rdquo;
+                    </p>
+                  )}
+                </div>
+
+                {/* Action footer */}
+                <div className="mt-4 flex items-center justify-between border-t border-[var(--border-muted)] pt-3">
+                  <span className="font-mono-num text-xs text-[var(--text-secondary)]">
+                    {habit.type === "boolean"
+                      ? metMin
+                        ? "Completed"
+                        : "Pending"
+                      : `${entry?.value ?? 0} / ${habit.minTarget} ${habit.unit}`}
+                  </span>
+
+                  {habit.type === "boolean" ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        logHabitForDate(selectedDate, habit.id, {
+                          completed: !metMin,
+                          value: metMin ? 0 : 1,
+                          note: entry?.note || "",
+                        })
+                      }
+                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                        metMin
+                          ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                          : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {metMin ? "Logged" : "Mark Done"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openLogModal(habit)}
+                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                        metStretch
+                          ? "bg-emerald-500 text-slate-950"
+                          : metMin
+                          ? "bg-emerald-600 text-white"
+                          : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
+                      }`}
+                    >
+                      {metStretch ? (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" />
+                      )}
+                      {entry ? "Update Log" : "Log Progress"}
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Protected Archived Habits */}
+      {archivedHabits.length > 0 && (
+        <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+          <button
+            type="button"
+            onClick={() => setShowArchived((v) => !v)}
+            className="flex w-full items-center justify-between text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <span>Archived Habits ({archivedHabits.length})</span>
+            <span>{showArchived ? "Hide" : "Show"}</span>
+          </button>
+
+          {showArchived && (
+            <div className="mt-3 space-y-2">
+              {archivedHabits.map((h) => (
+                <div
+                  key={h.id}
+                  className="flex items-center justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
+                >
+                  <div>
+                    <p className="font-medium">{h.title}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      History preserved
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleArchiveHabit(h.id, false)}
+                    className="flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-xs hover:border-emerald-500/40"
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Add / Edit Habit Dialog */}
+      <ModalDialog
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        title={editingHabit ? "Edit Habit" : "Create 2027 Habit"}
+      >
+        <form onSubmit={handleSaveHabit} className="space-y-4">
+          <div>
+            <label
+              htmlFor="habit-title"
+              className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Habit Name
+            </label>
+            <input
+              id="habit-title"
+              type="text"
+              required
+              autoFocus
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Read a book daily"
+              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="habit-desc"
+              className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Description / Rule
+            </label>
+            <input
+              id="habit-desc"
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="e.g., Minimum 3 pages every night before sleep"
+              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          <div>
+            <span className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
+              Tracking Type
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: "boolean", label: "Yes / No" },
+                  { id: "count", label: "Count" },
+                  { id: "duration", label: "Minutes" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setType(opt.id);
+                    if (opt.id === "duration") setUnit("mins");
+                    if (opt.id === "count" && unit === "mins") setUnit("pages");
+                  }}
+                  className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                    type === opt.id
+                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+                      : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {type !== "boolean" && (
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label
+                  htmlFor="habit-unit"
+                  className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Unit
+                </label>
+                <input
+                  id="habit-unit"
+                  type="text"
+                  required
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  placeholder="pages"
+                  className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="habit-min"
+                  className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Min Target
+                </label>
+                <input
+                  id="habit-min"
+                  type="number"
+                  min={1}
+                  required
+                  value={minTarget}
+                  onChange={(e) => setMinTarget(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="habit-stretch"
+                  className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Stretch Goal
+                </label>
+                <input
+                  id="habit-stretch"
+                  type="number"
+                  min={1}
+                  required
+                  value={stretchTarget}
+                  onChange={(e) => setStretchTarget(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+          )}
+
+          <label className="flex cursor-pointer items-center gap-2.5 text-xs">
+            <input
+              type="checkbox"
+              checked={pinned}
+              onChange={(e) => setPinned(e.target.checked)}
+              className="h-4 w-4 rounded"
+            />
+            <span>Pin to GitHub-style Dashboard</span>
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEditorOpen(false)}
+              className="rounded-xl border border-[var(--border-default)] px-4 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+            >
+              {saving
+                ? "Saving..."
+                : editingHabit
+                ? "Save Changes"
+                : "Create Habit"}
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Protected Archive Confirmation Dialog */}
+      <ModalDialog
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        title="Archive Habit?"
+        maxWidthClass="max-w-md"
+      >
+        {archiveTarget && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <p>
+                Habits cannot be deleted to protect your 2027 streak history.
+                Archiving hides <strong>{archiveTarget.title}</strong> from your
+                active list while keeping all past logs intact.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setArchiveTarget(null)}
+                className="rounded-xl border border-[var(--border-default)] px-4 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)]"
+              >
+                Keep Active
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await toggleArchiveHabit(archiveTarget.id, true);
+                  setArchiveTarget(null);
+                }}
+                className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-500"
+              >
+                Archive Habit
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
+
+      {/* Quantitative Progress Log Dialog */}
+      <ModalDialog
+        open={logTarget !== null}
+        onClose={() => setLogTarget(null)}
+        title={logTarget ? `Log · ${logTarget.title}` : "Log Progress"}
+      >
+        {logTarget && (
+          <form onSubmit={handleSaveLog} className="space-y-4">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Logging for <strong className="font-mono-num">{selectedDate}</strong>
+            </p>
+            <div>
+              <label
+                htmlFor="habit-log-val"
+                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Amount ({logTarget.unit}) — Min {logTarget.minTarget}, Stretch{" "}
+                {logTarget.stretchTarget}
+              </label>
+              <input
+                id="habit-log-val"
+                type="number"
+                min={0}
+                step="any"
+                autoFocus
+                required
+                value={logValue}
+                onChange={(e) => setLogValue(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 font-mono-num text-base outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="habit-log-note"
+                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                Note (e.g. Book title, details)
+              </label>
+              <input
+                id="habit-log-note"
+                type="text"
+                value={logNote}
+                onChange={(e) => setLogNote(e.target.value)}
+                placeholder="e.g., Atomic Habits Ch. 2"
+                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setLogTarget(null)}
+                className="rounded-xl border border-[var(--border-default)] px-4 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                Save Entry
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
+    </div>
+  );
+}

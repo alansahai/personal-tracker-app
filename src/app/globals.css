@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark light;
+
+  --bg-canvas: light-dark(#f6f8fa, #0d1117);
+  --bg-surface: light-dark(#ffffff, #161b22);
+  --bg-subtle: light-dark(#eaeef2, #21262d);
+  --border-default: light-dark(#d0d7de, #30363d);
+  --border-muted: light-dark(#e5e9f0, #21262d);
+  --text-primary: light-dark(#1f2328, #e6edf3);
+  --text-secondary: light-dark(#656d76, #8b949e);
+  --hm-empty: light-dark(#ebedf0, #161b22);
+  --accent-primary: light-dark(#1a7f37, #39d353);
+
+  accent-color: var(--accent-primary);
+  scrollbar-color: light-dark(#afb8c1, #484f58) transparent;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Fallback for browsers without light-dark() */
+@supports not (color: light-dark(white, black)) {
+  :root {
+    --bg-canvas: #0d1117;
+    --bg-surface: #161b22;
+    --bg-subtle: #21262d;
+    --border-default: #30363d;
+    --border-muted: #21262d;
+    --text-primary: #e6edf3;
+    --text-secondary: #8b949e;
+    --hm-empty: #161b22;
+    --accent-primary: #39d353;
+  }
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Native <dialog> modal scroll containment & backdrop per Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+}
+
+dialog::backdrop {
+  background-color: rgba(1, 4, 9, 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbar for heatmap horizontal scroll on mobile */
+.heatmap-scroll {
+  scrollbar-width: thin;
+}

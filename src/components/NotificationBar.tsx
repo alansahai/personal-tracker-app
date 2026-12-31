@@ -1,0 +1,148 @@
+"use client";
+
+import React, { useState } from "react";
+import { useTracker } from "@/context/TrackerContext";
+import { getDeadlineStatus } from "@/lib/dates";
+import {
+  AlertTriangle,
+  Bell,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+} from "lucide-react";
+
+export function NotificationBar({
+  onGoToTasks,
+}: {
+  onGoToTasks?: () => void;
+}) {
+  const { tasks, toggleTaskComplete } = useTracker();
+  const [expanded, setExpanded] = useState(false);
+
+  const urgentTasks = tasks
+    .filter((t) => !t.completed)
+    .map((t) => ({ task: t, status: getDeadlineStatus(t.deadline) }))
+    .filter(
+      ({ status }) =>
+        status.urgency === "overdue" ||
+        status.urgency === "today" ||
+        status.urgency === "soon"
+    )
+    .sort((a, b) => a.status.daysDiff - b.status.daysDiff);
+
+  if (urgentTasks.length === 0) return null;
+
+  const overdueCount = urgentTasks.filter(
+    (u) => u.status.urgency === "overdue"
+  ).length;
+  const todayCount = urgentTasks.filter(
+    (u) => u.status.urgency === "today"
+  ).length;
+  const soonCount = urgentTasks.filter(
+    (u) => u.status.urgency === "soon"
+  ).length;
+
+  const hasOverdue = overdueCount > 0;
+
+  return (
+    <div
+      className={`border-b ${
+        hasOverdue
+          ? "border-rose-500/30 bg-rose-500/10"
+          : "border-amber-500/30 bg-amber-500/10"
+      }`}
+    >
+      <div className="mx-auto max-w-6xl px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+            {hasOverdue ? (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+            ) : (
+              <Bell className="h-4 w-4 shrink-0 text-amber-400" />
+            )}
+            <span className="font-medium">
+              {overdueCount > 0 && (
+                <span className="text-rose-400">
+                  {overdueCount} overdue
+                  {todayCount + soonCount > 0 ? " · " : ""}
+                </span>
+              )}
+              {todayCount > 0 && (
+                <span className="text-amber-300">
+                  {todayCount} due today
+                  {soonCount > 0 ? " · " : ""}
+                </span>
+              )}
+              {soonCount > 0 && (
+                <span className="text-[var(--text-primary)]">
+                  {soonCount} due within 48h
+                </span>
+              )}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onGoToTasks && (
+              <button
+                type="button"
+                onClick={onGoToTasks}
+                className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium transition hover:border-emerald-500/40"
+              >
+                Open Planner
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            >
+              {expanded ? "Hide" : "Details"}
+              {expanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {expanded && (
+          <ul className="mt-2.5 space-y-1.5 border-t border-[var(--border-default)]/60 pt-2.5">
+            {urgentTasks.map(({ task, status }) => (
+              <li
+                key={task.id}
+                className="flex items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)]/80 px-3 py-2 text-xs"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Clock
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      status.urgency === "overdue"
+                        ? "text-rose-400"
+                        : status.urgency === "today"
+                        ? "text-amber-400"
+                        : "text-sky-400"
+                    }`}
+                  />
+                  <span className="truncate font-medium">{task.title}</span>
+                  <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                    {status.label}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleTaskComplete(task.id, true)}
+                  className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-400 hover:bg-emerald-500/20"
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  Done
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
