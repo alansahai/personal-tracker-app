@@ -81,7 +81,7 @@ export function QuickLogBar() {
     <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Zap className="h-4 w-4 text-emerald-400" />
+          <Zap className="h-4 w-4 text-[var(--tone-green)]" />
           <h2 className="text-sm font-semibold">5-Second Quick Log · Today</h2>
         </div>
         <span className="font-mono-num text-xs text-[var(--text-secondary)]">
@@ -106,9 +106,9 @@ export function QuickLogBar() {
                 onClick={() => handleTapHabit(habit)}
                 className={`group flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
                   metStretch
-                    ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-300"
+                    ? "border-emerald-400/60 bg-emerald-500/20 text-[var(--tone-green)]"
                     : metMin
-                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--tone-green)]"
                     : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-emerald-500/40"
                 }`}
               >
@@ -136,7 +136,7 @@ export function QuickLogBar() {
                 )}
 
                 {metStretch && (
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--tone-green)]" />
                 )}
               </button>
 
@@ -147,7 +147,7 @@ export function QuickLogBar() {
                     incrementHabitLogValue(todayKey, habit, 1).catch(() => {})
                   }
                   aria-label={`Add 1 ${habit.unit} to ${habit.title}`}
-                  className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 font-mono-num text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-emerald-500/40 hover:text-emerald-400"
+                  className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 font-mono-num text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-emerald-500/40 hover:text-[var(--tone-green)]"
                 >
                   +1
                 </button>
@@ -167,15 +167,15 @@ export function QuickLogBar() {
             <div className="flex items-center justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs">
               <span>
                 Minimum:{" "}
-                <strong className="font-mono-num text-emerald-400">
+                <strong className="font-mono-num text-[var(--tone-green)]">
                   {loggingHabit.minTarget} {loggingHabit.unit}
                 </strong>
               </span>
               {loggingHabit.stretchTarget > loggingHabit.minTarget && (
                 <span className="flex items-center gap-1">
-                  <Flame className="h-3.5 w-3.5 text-amber-400" />
+                  <Flame className="h-3.5 w-3.5 text-[var(--tone-amber)]" />
                   Stretch:{" "}
-                  <strong className="font-mono-num text-amber-300">
+                  <strong className="font-mono-num text-[var(--tone-amber)]">
                     {loggingHabit.stretchTarget} {loggingHabit.unit}
                   </strong>
                 </span>

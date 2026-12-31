@@ -75,7 +75,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--bg-canvas)] px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-7 shadow-xl">
         <div className="mb-5 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-[var(--tone-green)]">
             <Flame className="h-6 w-6" />
           </div>
           <div>
@@ -88,8 +88,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        <div className="mb-5 flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-500" />
+        <div className="mb-5 flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5 text-xs text-[var(--tone-green)]">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--tone-green)]" />
           <span>
             Google-only private workspace locked to verified{" "}
             <strong className="font-mono-num">{ALLOWED_EMAIL}</strong>
@@ -107,7 +107,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         </button>
 
         {displayError && (
-          <div className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-500 dark:text-rose-400">
+          <div className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-[var(--tone-rose)]">
             {displayError}
           </div>
         )}

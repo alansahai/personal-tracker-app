@@ -34,7 +34,7 @@ export function MonthlyRecapCard({ year }: { year: number }) {
     <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Award className="h-4 w-4 text-emerald-400" />
+          <Award className="h-4 w-4 text-[var(--tone-green)]" />
           <h2 className="text-sm font-semibold">Monthly Recap</h2>
         </div>
 

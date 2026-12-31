@@ -215,7 +215,7 @@ export function SettingsView() {
     <div className="space-y-5">
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="mb-4 flex items-center gap-2">
-          <User className="h-4 w-4 text-emerald-400" />
+          <User className="h-4 w-4 text-[var(--tone-green)]" />
           <h2 className="text-sm font-semibold">GitHub Portfolio Profile</h2>
         </div>
 
@@ -360,7 +360,7 @@ export function SettingsView() {
               Save Profile
             </button>
             {saved && (
-              <span className="flex items-center gap-1 text-xs text-emerald-400">
+              <span className="flex items-center gap-1 text-xs text-[var(--tone-green)]">
                 <Check className="h-3.5 w-3.5" />
                 Saved
               </span>
@@ -371,7 +371,7 @@ export function SettingsView() {
 
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="mb-4 flex items-center gap-2">
-          <Palette className="h-4 w-4 text-emerald-400" />
+          <Palette className="h-4 w-4 text-[var(--tone-green)]" />
           <h2 className="text-sm font-semibold">Custom Heatmap Theme</h2>
         </div>
 
@@ -392,7 +392,7 @@ export function SettingsView() {
               >
                 <div className="flex w-full items-center justify-between">
                   <span className="text-xs font-semibold">{theme.name}</span>
-                  {active && <Check className="h-3.5 w-3.5 text-emerald-400" />}
+                  {active && <Check className="h-3.5 w-3.5 text-[var(--tone-green)]" />}
                 </div>
                 <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
                   {theme.description}
@@ -428,7 +428,7 @@ export function SettingsView() {
               onClick={() => updateProfile({ colorMode: id }).catch(() => {})}
               className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition ${
                 profile.colorMode === id
-                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+                  ? "border-emerald-500 bg-emerald-500/15 text-[var(--tone-green)]"
                   : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
               }`}
             >
@@ -456,7 +456,7 @@ export function SettingsView() {
             type="button"
             onClick={handleExportJson}
             disabled={exporting || !user}
-            className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-400 transition hover:bg-emerald-500/25 disabled:opacity-60"
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-[var(--tone-green)] transition hover:bg-emerald-500/25 disabled:opacity-60"
           >
             <Download className="h-3.5 w-3.5" />
             {exporting ? "Exporting..." : "Export JSON Backup"}
@@ -501,13 +501,13 @@ export function SettingsView() {
         </div>
 
         {exportSummary && (
-          <p className="text-xs text-emerald-400">{exportSummary}</p>
+          <p className="text-xs text-[var(--tone-green)]">{exportSummary}</p>
         )}
-        {exportError && <p className="text-xs text-rose-400">{exportError}</p>}
+        {exportError && <p className="text-xs text-[var(--tone-rose)]">{exportError}</p>}
         {importStatus && (
-          <p className="text-xs text-emerald-400">{importStatus}</p>
+          <p className="text-xs text-[var(--tone-green)]">{importStatus}</p>
         )}
-        {importError && <p className="text-xs text-rose-400">{importError}</p>}
+        {importError && <p className="text-xs text-[var(--tone-rose)]">{importError}</p>}
       </section>
 
       {/* Schema v2 Migration Dry-Run & Execution */}
@@ -515,7 +515,7 @@ export function SettingsView() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <Database className="h-4 w-4 text-emerald-400" />
+              <Database className="h-4 w-4 text-[var(--tone-green)]" />
               <h2 className="text-sm font-semibold">
                 Schema Migration (v{profile.schemaVersion} → v2)
               </h2>
@@ -581,10 +581,10 @@ export function SettingsView() {
         )}
 
         {migrationStatus && (
-          <p className="text-xs text-emerald-400">{migrationStatus}</p>
+          <p className="text-xs text-[var(--tone-green)]">{migrationStatus}</p>
         )}
         {migrationError && (
-          <p className="text-xs text-rose-400">{migrationError}</p>
+          <p className="text-xs text-[var(--tone-rose)]">{migrationError}</p>
         )}
       </section>
 
@@ -600,7 +600,7 @@ export function SettingsView() {
           <button
             type="button"
             onClick={signOut}
-            className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
+            className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-[var(--tone-rose)] hover:bg-rose-500/20"
           >
             <LogOut className="h-3.5 w-3.5" />
             Sign Out

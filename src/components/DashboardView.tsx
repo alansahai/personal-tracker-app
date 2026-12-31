@@ -84,7 +84,7 @@ export function DashboardView({
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-emerald-500/15 text-xl font-bold text-emerald-400">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-emerald-500/15 text-xl font-bold text-[var(--tone-green)]">
               {initials || "AS"}
             </div>
             <div>
@@ -95,7 +95,7 @@ export function DashboardView({
                 <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-mono-num text-xs text-[var(--text-secondary)]">
                   {profile.handle}
                 </span>
-                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-num text-[11px] font-semibold text-emerald-400">
+                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-num text-[11px] font-semibold text-[var(--tone-green)]">
                   {focusLabel}
                 </span>
               </div>
@@ -147,7 +147,7 @@ export function DashboardView({
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Pin className="h-4 w-4 text-emerald-400" />
+            <Pin className="h-4 w-4 text-[var(--tone-green)]" />
             <h2 className="text-sm font-semibold">
               Pinned {selectedYear} Goals
             </h2>
@@ -155,7 +155,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate("habits")}
-            className="flex items-center gap-1 text-xs font-medium text-emerald-400 hover:underline"
+            className="flex items-center gap-1 text-xs font-medium text-[var(--tone-green)] hover:underline"
           >
             Manage habits <ArrowRight className="h-3.5 w-3.5" />
           </button>
@@ -190,7 +190,7 @@ export function DashboardView({
                       </p>
                     )}
                   </div>
-                  <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono-num text-[11px] font-medium text-emerald-400">
+                  <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono-num text-[11px] font-medium text-[var(--tone-green)]">
                     {streaks.current}d streak
                   </span>
                 </div>
@@ -225,13 +225,13 @@ export function DashboardView({
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <CalendarClock className="h-4 w-4 text-sky-400" />
+            <CalendarClock className="h-4 w-4 text-[var(--tone-sky)]" />
             <h2 className="text-sm font-semibold">Upcoming Deadlines</h2>
           </div>
           <button
             type="button"
             onClick={() => onNavigate("tasks")}
-            className="flex items-center gap-1 text-xs font-medium text-emerald-400 hover:underline"
+            className="flex items-center gap-1 text-xs font-medium text-[var(--tone-green)] hover:underline"
           >
             Open planner <ArrowRight className="h-3.5 w-3.5" />
           </button>
@@ -239,7 +239,7 @@ export function DashboardView({
 
         {upcomingTasks.length === 0 ? (
           <p className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4 text-[var(--tone-green)]" />
             All caught up! No pending deadlines.
           </p>
         ) : (
