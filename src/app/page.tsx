@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AppTabId } from "@/types/tracker";
 import { AuthGate } from "@/components/AuthGate";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -14,6 +14,7 @@ import { SettingsView } from "@/components/SettingsView";
 import { UndoToast } from "@/components/UndoToast";
 import { FocusTimerBanner } from "@/components/FocusTimerBanner";
 import { CommandPalette } from "@/components/CommandPalette";
+import { initPwaInstallListener } from "@/components/PwaInstallButton";
 import { useTracker } from "@/context/TrackerContext";
 import {
   AlertCircle,
@@ -45,6 +46,10 @@ const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.id !== "settings");
 function AppShell() {
   const [activeTab, setActiveTab] = useState<AppTabId>("today");
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    initPwaInstallListener();
+  }, []);
   const {
     dataLoading,
     dataError,

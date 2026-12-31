@@ -10,6 +10,7 @@ import {
 } from "@/lib/backup";
 import { MigrationDryRunReport } from "@/lib/migration";
 import { triggerFileDownload as triggerDownload } from "@/lib/download";
+import { PwaInstallButton } from "./PwaInstallButton";
 import { ColorMode, HeatmapThemeId } from "@/types/tracker";
 import {
   Check,
@@ -594,14 +595,17 @@ export function SettingsView() {
             {user?.email || user?.uid}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={signOut}
-          className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Sign Out
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <PwaInstallButton />
+          <button
+            type="button"
+            onClick={signOut}
+            className="flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/20"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Sign Out
+          </button>
+        </div>
       </section>
     </div>
   );

@@ -8,6 +8,7 @@ import { QuickLogBar } from "./QuickLogBar";
 import { ContributionHeatmap } from "./ContributionHeatmap";
 import { MonthlyRecapCard } from "./MonthlyRecapCard";
 import { WeeklyReviewCard } from "./WeeklyReviewCard";
+import { PwaInstallButton } from "./PwaInstallButton";
 import {
   ArrowRight,
   CalendarClock,
@@ -101,6 +102,9 @@ export function DashboardView({
               <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
                 {activeMotto}
               </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <PwaInstallButton compact />
+              </div>
             </div>
           </div>
 
