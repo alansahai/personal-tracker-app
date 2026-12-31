@@ -35,6 +35,7 @@ import {
 import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
   CURRENT_SCHEMA_VERSION,
+  Goal,
   Habit,
   HabitLog,
   MAX_REST_DAYS_PER_MONTH,
@@ -49,6 +50,7 @@ import {
   toLocalDateKey,
 } from "@/lib/dates";
 import {
+  normalizeGoal,
   normalizeHabit,
   normalizeHabitLog,
   normalizeProfile,
@@ -119,6 +121,7 @@ interface TrackerContextValue {
   restDaysByDate: RestDaysByDate;
   toggleRestDay: (dateKey: string, reason?: string) => Promise<void>;
   tasks: PlannerTask[];
+  goals: Goal[];
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
@@ -158,6 +161,12 @@ interface TrackerContextValue {
   snoozeTask: (id: string, snoozedUntil: string | null) => Promise<void>;
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
+  addGoal: (
+    goal: Omit<Goal, "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed">
+  ) => Promise<void>;
+  updateGoal: (id: string, updates: Partial<Goal>) => Promise<void>;
+  toggleGoalMilestone: (goalId: string, milestoneId: string) => Promise<void>;
+  deleteGoal: (id: string) => Promise<void>;
   runMigrationDryRun: () => Promise<MigrationDryRunReport>;
   applyMigration: (
     plan: MigrationDryRunReport
@@ -203,6 +212,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [restDays, setRestDays] = useState<RestDay[]>([]);
   const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [hasPendingWrites, setHasPendingWrites] = useState<boolean>(false);
   const [undoAction, setUndoAction] = useState<UndoActionState | null>(null);
@@ -271,9 +281,22 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       targetYear: profile.targetYear,
       dateKeys,
       summaryYears: Object.keys(yearSummaries).map(Number),
-      configuredYears: [...configuredYears, selectedYear],
+      configuredYears: [
+        ...configuredYears,
+        ...goals.map((g) => g.year),
+        selectedYear,
+      ],
     });
-  }, [habits, habitLogs, tasks, profile.targetYear, profile.yearSettings, yearSummaries, selectedYear]);
+  }, [
+    habits,
+    habitLogs,
+    tasks,
+    goals,
+    profile.targetYear,
+    profile.yearSettings,
+    yearSummaries,
+    selectedYear,
+  ]);
 
   const logsByDate = useMemo<HabitLogsByDate>(() => {
     const map: HabitLogsByDate = {};
@@ -446,6 +469,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setRestDays([]);
       setYearSummaries({});
       setTasks([]);
+      setGoals([]);
       setHasPendingWrites(false);
       setDataError(null);
       return;
@@ -540,6 +564,19 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubGoals = onSnapshot(
+      query(collection(db, "users", uid, "goals"), orderBy("year", "asc")),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: Goal[] = snap.docs.map((d) =>
+          normalizeGoal(d.id, d.data() as Record<string, unknown>)
+        );
+        setGoals(list);
+      },
+      handleSnapError
+    );
+
     return () => {
       unsubSync();
       unsubProfile();
@@ -547,6 +584,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubRestDays();
       unsubSummaries();
       unsubTasks();
+      unsubGoals();
     };
   }, [user, ensureInitialSeed]);
 
@@ -985,6 +1023,103 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const addGoal = async (
+    goal: Omit<
+      Goal,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed"
+    >
+  ) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    const cleanMilestones = goal.milestones.map((m) => ({
+      id: m.id,
+      title: m.title,
+      done: m.done,
+      ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+    }));
+    await runWrite(() =>
+      addDoc(collection(db, "users", user.uid, "goals"), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        title: goal.title,
+        description: goal.description,
+        year: goal.year,
+        period: goal.period,
+        targetDate: goal.targetDate,
+        linkedHabitIds: goal.linkedHabitIds,
+        linkedTaskIds: goal.linkedTaskIds,
+        milestones: cleanMilestones,
+        completed: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+  };
+
+  const updateGoal = async (id: string, updates: Partial<Goal>) => {
+    if (!user) return;
+    const payload: Record<string, unknown> = {
+      ...updates,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
+    if (updates.milestones) {
+      payload.milestones = updates.milestones.map((m) => ({
+        id: m.id,
+        title: m.title,
+        done: m.done,
+        ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+      }));
+    }
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "goals", id), payload)
+    );
+  };
+
+  const toggleGoalMilestone = async (goalId: string, milestoneId: string) => {
+    if (!user) return;
+    const existing = goals.find((g) => g.id === goalId);
+    if (!existing) return;
+    const nextMilestones = existing.milestones.map((m) =>
+      m.id === milestoneId
+        ? {
+            id: m.id,
+            title: m.title,
+            done: !m.done,
+            ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+          }
+        : {
+            id: m.id,
+            title: m.title,
+            done: m.done,
+            ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+          }
+    );
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "goals", goalId), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        milestones: nextMilestones,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const deleteGoal = async (id: string) => {
+    if (!user) return;
+    const snapshot = goals.find((g) => g.id === id);
+    await runWrite(() => deleteDoc(doc(db, "users", user.uid, "goals", id)));
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted goal "${snapshot.title}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "goals", id), rest)
+          ),
+      });
+    }
+  };
+
   const runMigrationDryRun = async () => {
     if (!user) {
       throw new Error("Must be signed in to run migration dry run.");
@@ -1037,6 +1172,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         restDaysByDate,
         toggleRestDay,
         tasks,
+        goals,
         signInWithGoogle,
         signOut,
         updateProfile,
@@ -1051,6 +1187,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         snoozeTask,
         toggleSubtask,
         deleteTask,
+        addGoal,
+        updateGoal,
+        toggleGoalMilestone,
+        deleteGoal,
         runMigrationDryRun,
         applyMigration,
         importBackupJson,

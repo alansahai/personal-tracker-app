@@ -1,6 +1,9 @@
 import { z } from "zod";
 import {
   CURRENT_SCHEMA_VERSION,
+  Goal,
+  GoalMilestone,
+  GoalPeriod,
   Habit,
   HabitLog,
   HabitSchedule,
@@ -431,5 +434,98 @@ export function normalizeTask(
     completedAt,
     completedDate,
     createdAt,
+  };
+}
+
+export const goalPeriodSchema = z.enum(["annual", "Q1", "Q2", "Q3", "Q4"]);
+
+export const goalMilestoneSchema = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().trim().min(1).max(200),
+  done: z.boolean().default(false),
+  targetDate: dateKeySchema.nullable().optional(),
+});
+
+export const goalSchema = z.object({
+  id: z.string().min(1).max(128),
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+  title: z.string().trim().min(1).max(160),
+  description: z.string().max(2000).default(""),
+  year: z.number().int().min(2020).max(2100),
+  period: goalPeriodSchema.default("annual"),
+  targetDate: dateKeySchema,
+  linkedHabitIds: z.array(z.string().min(1).max(128)).max(30).default([]),
+  linkedTaskIds: z.array(z.string().min(1).max(128)).max(50).default([]),
+  milestones: z.array(goalMilestoneSchema).max(30).default([]),
+  completed: z.boolean().default(false),
+  createdAt: z.string().min(10).max(64),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export function normalizeGoal(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackYear = new Date().getFullYear()
+): Goal {
+  const year =
+    typeof raw.year === "number" &&
+    Number.isInteger(raw.year) &&
+    raw.year >= 2020 &&
+    raw.year <= 2100
+      ? raw.year
+      : fallbackYear;
+  const periodParsed = goalPeriodSchema.safeParse(raw.period);
+  const period: GoalPeriod = periodParsed.success ? periodParsed.data : "annual";
+
+  const milestones: GoalMilestone[] = Array.isArray(raw.milestones)
+    ? raw.milestones
+        .map((m) => goalMilestoneSchema.safeParse(m))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+    : [];
+
+  const linkedHabitIds = Array.isArray(raw.linkedHabitIds)
+    ? raw.linkedHabitIds
+        .filter((x): x is string => typeof x === "string" && x.length > 0)
+        .slice(0, 30)
+    : [];
+
+  const linkedTaskIds = Array.isArray(raw.linkedTaskIds)
+    ? raw.linkedTaskIds
+        .filter((x): x is string => typeof x === "string" && x.length > 0)
+        .slice(0, 50)
+    : [];
+
+  const nowIso = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : nowIso;
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    title:
+      typeof raw.title === "string" && raw.title.trim()
+        ? raw.title.trim().slice(0, 160)
+        : "Untitled Goal",
+    description: typeof raw.description === "string" ? raw.description : "",
+    year,
+    period,
+    targetDate:
+      typeof raw.targetDate === "string" && isValidDateKey(raw.targetDate)
+        ? raw.targetDate
+        : `${year}-12-31`,
+    linkedHabitIds,
+    linkedTaskIds,
+    milestones,
+    completed: Boolean(raw.completed),
+    createdAt,
+    updatedAt,
   };
 }

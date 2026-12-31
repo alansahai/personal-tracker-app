@@ -140,6 +140,29 @@ service cloud.firestore {
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
     }
 
+    function isValidGoal(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 160
+        && d.description is string
+        && d.description.size() <= 2000
+        && d.year is int
+        && d.year >= 2020
+        && d.year <= 2100
+        && d.period in ['annual', 'Q1', 'Q2', 'Q3', 'Q4']
+        && isDateKey(d.targetDate)
+        && d.linkedHabitIds is list
+        && d.linkedHabitIds.size() <= 30
+        && d.linkedTaskIds is list
+        && d.linkedTaskIds.size() <= 50
+        && d.milestones is list
+        && d.milestones.size() <= 30
+        && d.completed is bool
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
     // Explicit per-collection rules (no recursive {document=**} allow rule)
     match /users/{userId} {
       allow read: if isOwner(userId);
@@ -179,6 +202,12 @@ service cloud.firestore {
       match /tasks/{taskId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidTask(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /goals/{goalId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidGoal(request.resource.data);
         allow delete: if isOwner(userId);
       }
 

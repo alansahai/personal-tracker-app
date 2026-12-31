@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { AppTabId } from "@/types/tracker";
 import { AuthGate } from "@/components/AuthGate";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotificationBar } from "@/components/NotificationBar";
@@ -8,6 +9,7 @@ import { DashboardView } from "@/components/DashboardView";
 import { TodayView } from "@/components/TodayView";
 import { HabitTrackerView } from "@/components/HabitTrackerView";
 import { TaskPlannerView } from "@/components/TaskPlannerView";
+import { GoalsView } from "@/components/GoalsView";
 import { SettingsView } from "@/components/SettingsView";
 import { UndoToast } from "@/components/UndoToast";
 import { FocusTimerBanner } from "@/components/FocusTimerBanner";
@@ -23,21 +25,23 @@ import {
   RefreshCw,
   Settings,
   SunMedium,
+  Target,
   X,
 } from "lucide-react";
 
-type TabId = "today" | "dashboard" | "habits" | "tasks" | "settings";
-
-const NAV_ITEMS: { id: TabId; label: string; Icon: React.ElementType }[] = [
+const NAV_ITEMS: { id: AppTabId; label: string; Icon: React.ElementType }[] = [
   { id: "today", label: "Today", Icon: SunMedium },
   { id: "dashboard", label: "Portfolio", Icon: LayoutDashboard },
   { id: "habits", label: "Habits", Icon: CalendarCheck2 },
   { id: "tasks", label: "Planner", Icon: ListTodo },
+  { id: "goals", label: "Goals", Icon: Target },
   { id: "settings", label: "Settings", Icon: Settings },
 ];
 
+const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.id !== "settings");
+
 function AppShell() {
-  const [activeTab, setActiveTab] = useState<TabId>("today");
+  const [activeTab, setActiveTab] = useState<AppTabId>("today");
   const {
     dataLoading,
     dataError,
@@ -50,7 +54,7 @@ function AppShell() {
     <div className="flex min-h-dvh flex-col bg-[var(--bg-canvas)] pb-20 sm:pb-8">
       <header className="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setActiveTab("dashboard")}
@@ -105,31 +109,47 @@ function AppShell() {
             </span>
           </div>
 
-          <nav
-            aria-label="Primary"
-            className="hidden items-center gap-1 sm:flex"
-          >
-            {NAV_ITEMS.map(({ id, label, Icon }) => {
-              const active = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveTab(id)}
-                  className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
-                    active
-                      ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  <Icon
-                    className={`h-4 w-4 ${active ? "text-[var(--tone-green)]" : ""}`}
-                  />
-                  {label}
-                </button>
-              );
-            })}
-          </nav>
+          <div className="flex items-center gap-1">
+            <nav
+              aria-label="Primary"
+              className="hidden items-center gap-1 sm:flex"
+            >
+              {NAV_ITEMS.map(({ id, label, Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
+                      active
+                        ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 ${active ? "text-[var(--tone-green)]" : ""}`}
+                    />
+                    {label}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Mobile settings button so 5-tab bottom bar remains spacious at 360px */}
+            <button
+              type="button"
+              onClick={() => setActiveTab("settings")}
+              aria-label="Settings"
+              className={`rounded-xl border p-2 transition sm:hidden ${
+                activeTab === "settings"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-[var(--tone-green)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+              }`}
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -171,6 +191,7 @@ function AppShell() {
             )}
             {activeTab === "habits" && <HabitTrackerView />}
             {activeTab === "tasks" && <TaskPlannerView />}
+            {activeTab === "goals" && <GoalsView />}
             {activeTab === "settings" && <SettingsView />}
           </ErrorBoundary>
         )}
@@ -182,7 +203,7 @@ function AppShell() {
         aria-label="Mobile Navigation"
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[var(--border-default)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
       >
-        {NAV_ITEMS.map(({ id, label, Icon }) => {
+        {MOBILE_NAV_ITEMS.map(({ id, label, Icon }) => {
           const active = activeTab === id;
           return (
             <button

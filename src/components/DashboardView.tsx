@@ -17,12 +17,12 @@ import {
   Trophy,
 } from "lucide-react";
 
+import { AppTabId } from "@/types/tracker";
+
 export function DashboardView({
   onNavigate,
 }: {
-  onNavigate: (
-    tab: "today" | "dashboard" | "habits" | "tasks" | "settings"
-  ) => void;
+  onNavigate: (tab: AppTabId) => void;
 }) {
   const {
     profile,

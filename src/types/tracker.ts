@@ -115,6 +115,14 @@ export interface TaskSubtask {
   done: boolean;
 }
 
+export type AppTabId =
+  | "today"
+  | "dashboard"
+  | "habits"
+  | "tasks"
+  | "goals"
+  | "settings";
+
 export interface PlannerTask {
   id: string;
   schemaVersion: number;
@@ -130,4 +138,29 @@ export interface PlannerTask {
   completedAt: string | null;
   completedDate: string | null; // YYYY-MM-DD local date
   createdAt: string;
+}
+
+export type GoalPeriod = "annual" | "Q1" | "Q2" | "Q3" | "Q4";
+
+export interface GoalMilestone {
+  id: string;
+  title: string;
+  done: boolean;
+  targetDate?: string | null;
+}
+
+export interface Goal {
+  id: string;
+  schemaVersion: number;
+  title: string;
+  description: string;
+  year: number;
+  period: GoalPeriod;
+  targetDate: string; // YYYY-MM-DD
+  linkedHabitIds: string[];
+  linkedTaskIds: string[];
+  milestones: GoalMilestone[];
+  completed: boolean;
+  createdAt: string;
+  updatedAt: string;
 }

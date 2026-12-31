@@ -13,7 +13,7 @@ import {
   formatScheduleLabel,
   isHabitDueOnDate,
 } from "@/lib/scoring";
-import { Habit, MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
+import { AppTabId, Habit, MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
@@ -33,9 +33,7 @@ import {
 export function TodayView({
   onNavigate,
 }: {
-  onNavigate: (
-    tab: "today" | "dashboard" | "habits" | "tasks" | "settings"
-  ) => void;
+  onNavigate: (tab: AppTabId) => void;
 }) {
   const {
     habits,
