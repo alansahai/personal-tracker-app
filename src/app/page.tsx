@@ -8,13 +8,17 @@ import { DashboardView } from "@/components/DashboardView";
 import { HabitTrackerView } from "@/components/HabitTrackerView";
 import { TaskPlannerView } from "@/components/TaskPlannerView";
 import { SettingsView } from "@/components/SettingsView";
+import { UndoToast } from "@/components/UndoToast";
 import { useTracker } from "@/context/TrackerContext";
 import {
   AlertCircle,
   CalendarCheck2,
+  Cloud,
+  CloudOff,
   Flame,
   LayoutDashboard,
   ListTodo,
+  RefreshCw,
   Settings,
   X,
 } from "lucide-react";
@@ -30,29 +34,72 @@ const NAV_ITEMS: { id: TabId; label: string; Icon: React.ElementType }[] = [
 
 function AppShell() {
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
-  const { dataLoading, dataError, clearDataError, selectedYear } = useTracker();
+  const {
+    dataLoading,
+    dataError,
+    clearDataError,
+    selectedYear,
+    syncStatus,
+  } = useTracker();
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg-canvas)] pb-20 sm:pb-8">
       <header className="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab("dashboard")}
-            className="flex items-center gap-2.5 text-left"
-          >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
-              <Flame className="h-4 w-4" />
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab("dashboard")}
+              className="flex items-center gap-2.5 text-left"
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/15 text-[var(--tone-green)]">
+                <Flame className="h-4 w-4" />
+              </span>
+              <div>
+                <span className="block text-sm font-bold tracking-tight">
+                  Alan · {selectedYear}
+                </span>
+                <span className="block text-[10px] text-[var(--text-secondary)]">
+                  Productivity Portfolio
+                </span>
+              </div>
+            </button>
+
+            {/* Offline / Sync Status Pill */}
+            <span
+              title={
+                syncStatus === "offline"
+                  ? "Offline — changes saved locally and will sync when online"
+                  : syncStatus === "syncing"
+                  ? "Syncing pending changes..."
+                  : "All changes synced to cloud"
+              }
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                syncStatus === "offline"
+                  ? "border-amber-500/40 bg-amber-500/10 text-[var(--tone-amber)]"
+                  : syncStatus === "syncing"
+                  ? "border-sky-500/40 bg-sky-500/10 text-[var(--tone-sky)]"
+                  : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+              }`}
+            >
+              {syncStatus === "offline" ? (
+                <>
+                  <CloudOff className="h-3 w-3" />
+                  <span>Offline</span>
+                </>
+              ) : syncStatus === "syncing" ? (
+                <>
+                  <RefreshCw className="h-3 w-3 animate-spin" />
+                  <span>Syncing</span>
+                </>
+              ) : (
+                <>
+                  <Cloud className="h-3 w-3 text-[var(--tone-green)]" />
+                  <span className="hidden xs:inline">Synced</span>
+                </>
+              )}
             </span>
-            <div>
-              <span className="block text-sm font-bold tracking-tight">
-                Alan · {selectedYear}
-              </span>
-              <span className="block text-[10px] text-[var(--text-secondary)]">
-                Productivity Portfolio
-              </span>
-            </div>
-          </button>
+          </div>
 
           <nav
             aria-label="Primary"
@@ -72,7 +119,7 @@ function AppShell() {
                   }`}
                 >
                   <Icon
-                    className={`h-4 w-4 ${active ? "text-emerald-400" : ""}`}
+                    className={`h-4 w-4 ${active ? "text-[var(--tone-green)]" : ""}`}
                   />
                   {label}
                 </button>
@@ -84,9 +131,9 @@ function AppShell() {
 
       {dataError && (
         <div className="border-b border-rose-500/30 bg-rose-500/10">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 text-xs text-rose-600 dark:text-rose-300">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 text-xs text-[var(--tone-rose)]">
             <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
+              <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{dataError}</span>
             </div>
             <button
@@ -121,6 +168,8 @@ function AppShell() {
         )}
       </main>
 
+      <UndoToast />
+
       <nav
         aria-label="Mobile Navigation"
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[var(--border-default)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
@@ -133,7 +182,7 @@ function AppShell() {
               type="button"
               onClick={() => setActiveTab(id)}
               className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-medium transition ${
-                active ? "text-emerald-400" : "text-[var(--text-secondary)]"
+                active ? "text-[var(--tone-green)]" : "text-[var(--text-secondary)]"
               }`}
             >
               <Icon className="h-5 w-5" />

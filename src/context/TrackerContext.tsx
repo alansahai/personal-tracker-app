@@ -30,21 +30,29 @@ import {
   where,
   runTransaction,
   increment,
+  onSnapshotsInSync,
 } from "firebase/firestore";
 import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
   CURRENT_SCHEMA_VERSION,
   Habit,
   HabitLog,
+  MAX_REST_DAYS_PER_MONTH,
   PlannerTask,
+  RestDay,
   UserProfile,
   YearSummary,
 } from "@/types/tracker";
-import { deriveAvailableYears, toLocalDateKey } from "@/lib/dates";
+import {
+  deriveAvailableYears,
+  getNextRecurringDeadline,
+  toLocalDateKey,
+} from "@/lib/dates";
 import {
   normalizeHabit,
   normalizeHabitLog,
   normalizeProfile,
+  normalizeRestDay,
   normalizeTask,
   normalizeYearSummary,
 } from "@/lib/schemas";
@@ -52,6 +60,7 @@ import {
   buildHabitLogDocId,
   computeYearSummary,
   HabitLogsByDate,
+  RestDaysByDate,
 } from "@/lib/scoring";
 import {
   BackupImportResult,
@@ -79,6 +88,13 @@ const DEFAULT_PROFILE: UserProfile = {
   createdAt: new Date().toISOString(),
 };
 
+export type SyncStatus = "synced" | "syncing" | "offline";
+
+export interface UndoActionState {
+  label: string;
+  undo: () => Promise<void>;
+}
+
 interface TrackerContextValue {
   user: User | null;
   authLoading: boolean;
@@ -86,6 +102,10 @@ interface TrackerContextValue {
   dataLoading: boolean;
   dataError: string | null;
   clearDataError: () => void;
+  syncStatus: SyncStatus;
+  undoAction: UndoActionState | null;
+  runUndo: () => Promise<void>;
+  dismissUndo: () => void;
   selectedYear: number;
   setSelectedYear: (y: number) => void;
   availableYears: number[];
@@ -95,6 +115,9 @@ interface TrackerContextValue {
   habits: Habit[];
   habitLogs: HabitLog[];
   logsByDate: HabitLogsByDate;
+  restDays: RestDay[];
+  restDaysByDate: RestDaysByDate;
+  toggleRestDay: (dateKey: string, reason?: string) => Promise<void>;
   tasks: PlannerTask[];
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -132,6 +155,8 @@ interface TrackerContextValue {
   ) => Promise<void>;
   updateTask: (id: string, updates: Partial<PlannerTask>) => Promise<void>;
   toggleTaskComplete: (id: string, completed: boolean) => Promise<void>;
+  snoozeTask: (id: string, snoozedUntil: string | null) => Promise<void>;
+  toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
   runMigrationDryRun: () => Promise<MigrationDryRunReport>;
   applyMigration: (
@@ -175,10 +200,62 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [selectedYear, setSelectedYear] = useState<number>(CURRENT_YEAR);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [habitLogs, setHabitLogs] = useState<HabitLog[]>([]);
+  const [restDays, setRestDays] = useState<RestDay[]>([]);
   const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [hasPendingWrites, setHasPendingWrites] = useState<boolean>(false);
+  const [undoAction, setUndoAction] = useState<UndoActionState | null>(null);
 
   const clearDataError = useCallback(() => setDataError(null), []);
+
+  const restDaysByDate = useMemo<RestDaysByDate>(() => {
+    const map: RestDaysByDate = {};
+    for (const r of restDays) {
+      map[r.date] = r;
+    }
+    return map;
+  }, [restDays]);
+
+  const syncStatus: SyncStatus = !isOnline
+    ? "offline"
+    : hasPendingWrites
+    ? "syncing"
+    : "synced";
+
+  const pushUndo = useCallback((action: UndoActionState) => {
+    setUndoAction(action);
+  }, []);
+
+  const dismissUndo = useCallback(() => setUndoAction(null), []);
+
+  const runUndo = useCallback(async () => {
+    if (!undoAction) return;
+    const fn = undoAction.undo;
+    setUndoAction(null);
+    await fn();
+  }, [undoAction]);
+
+  // Auto-expire undo toast after 8 seconds
+  useEffect(() => {
+    if (!undoAction) return;
+    const timer = setTimeout(() => setUndoAction(null), 8000);
+    return () => clearTimeout(timer);
+  }, [undoAction]);
+
+  // Online / Offline connectivity listener
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setIsOnline(navigator.onLine);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
   const availableYears = useMemo(() => {
     const dateKeys: string[] = [
@@ -361,13 +438,15 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Core user/habits/tasks/yearSummaries listeners (independent of selectedYear)
+  // Core user/habits/tasks/restDays/yearSummaries listeners (independent of selectedYear)
   useEffect(() => {
     if (!user) {
       setHabits([]);
       setHabitLogs([]);
+      setRestDays([]);
       setYearSummaries({});
       setTasks([]);
+      setHasPendingWrites(false);
       setDataError(null);
       return;
     }
@@ -382,6 +461,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setDataError(formatFirestoreError(err));
       setDataLoading(false);
     };
+
+    const unsubSync = onSnapshotsInSync(db, () => {
+      setHasPendingWrites(false);
+    });
 
     const unsubProfile = onSnapshot(
       doc(db, "users", uid),
@@ -401,11 +484,29 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
     const unsubHabits = onSnapshot(
       query(collection(db, "users", uid, "habits"), orderBy("createdAt", "asc")),
+      { includeMetadataChanges: true },
       (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
         const list: Habit[] = snap.docs.map((d) =>
           normalizeHabit(d.id, d.data() as Record<string, unknown>)
         );
         setHabits(list);
+      },
+      handleSnapError
+    );
+
+    const unsubRestDays = onSnapshot(
+      collection(db, "users", uid, "restDays"),
+      (snap) => {
+        const list: RestDay[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeRestDay(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setRestDays(list);
       },
       handleSnapError
     );
@@ -428,7 +529,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
     const unsubTasks = onSnapshot(
       query(collection(db, "users", uid, "tasks"), orderBy("deadline", "asc")),
+      { includeMetadataChanges: true },
       (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
         const list: PlannerTask[] = snap.docs.map((d) =>
           normalizeTask(d.id, d.data() as Record<string, unknown>)
         );
@@ -438,8 +541,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
 
     return () => {
+      unsubSync();
       unsubProfile();
       unsubHabits();
+      unsubRestDays();
       unsubSummaries();
       unsubTasks();
     };
@@ -459,7 +564,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         where("date", ">=", startBound),
         where("date", "<=", endBound)
       ),
+      { includeMetadataChanges: true },
       (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
         const list: HabitLog[] = [];
         for (const d of snap.docs) {
           const parsed = normalizeHabitLog(
@@ -705,21 +812,169 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const toggleRestDay = async (dateKey: string, reason = "Planned rest") => {
+    if (!user) return;
+    const existing = restDaysByDate[dateKey];
+    const ref = doc(db, "users", user.uid, "restDays", dateKey);
+    if (existing) {
+      await runWrite(() => deleteDoc(ref));
+      pushUndo({
+        label: `Removed rest day (${dateKey})`,
+        undo: () => runWrite(() => setDoc(ref, existing)),
+      });
+      return;
+    }
+
+    const monthPrefix = dateKey.slice(0, 7);
+    const usedThisMonth = restDays.filter((r) =>
+      r.date.startsWith(monthPrefix)
+    ).length;
+    if (usedThisMonth >= MAX_REST_DAYS_PER_MONTH) {
+      const msg = `Rest day limit reached: max ${MAX_REST_DAYS_PER_MONTH} rest days per month.`;
+      setDataError(msg);
+      throw new Error(msg);
+    }
+
+    const payload: RestDay = {
+      date: dateKey,
+      reason: reason.trim() || "Planned rest",
+      createdAt: new Date().toISOString(),
+    };
+    await runWrite(() => setDoc(ref, payload));
+    pushUndo({
+      label: `Marked ${dateKey} as rest day`,
+      undo: () => runWrite(() => deleteDoc(ref)),
+    });
+  };
+
   const toggleTaskComplete = async (id: string, completed: boolean) => {
     if (!user) return;
+    const existing = tasks.find((t) => t.id === id);
+    const prevCompleted = existing?.completed ?? !completed;
+    const prevCompletedAt = existing?.completedAt ?? null;
+    const prevCompletedDate = existing?.completedDate ?? null;
+
+    let spawnedDocId: string | null = null;
+    const nowIso = new Date().toISOString();
+    const todayKey = toLocalDateKey(new Date());
+
+    await runWrite(async () => {
+      await updateDoc(doc(db, "users", user.uid, "tasks", id), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        completed,
+        completedAt: completed ? nowIso : null,
+        completedDate: completed ? todayKey : null,
+      });
+
+      if (
+        completed &&
+        existing?.recurrence &&
+        existing.recurrence !== "none"
+      ) {
+        const nextDeadline = getNextRecurringDeadline(
+          existing.deadline,
+          existing.recurrence
+        );
+        const resetSubtasks = (existing.subtasks || []).map((s) => ({
+          ...s,
+          done: false,
+        }));
+        const createdRef = await addDoc(
+          collection(db, "users", user.uid, "tasks"),
+          {
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            title: existing.title,
+            description: existing.description,
+            priority: existing.priority,
+            tag: existing.tag,
+            deadline: nextDeadline,
+            recurrence: existing.recurrence,
+            snoozedUntil: null,
+            subtasks: resetSubtasks,
+            completed: false,
+            completedAt: null,
+            completedDate: null,
+            createdAt: nowIso,
+          }
+        );
+        spawnedDocId = createdRef.id;
+      }
+    });
+
+    pushUndo({
+      label: completed
+        ? `Completed "${existing?.title || "task"}"`
+        : `Reopened "${existing?.title || "task"}"`,
+      undo: async () => {
+        await runWrite(async () => {
+          await updateDoc(doc(db, "users", user.uid, "tasks", id), {
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            completed: prevCompleted,
+            completedAt: prevCompletedAt,
+            completedDate: prevCompletedDate,
+          });
+          if (spawnedDocId) {
+            await deleteDoc(doc(db, "users", user.uid, "tasks", spawnedDocId));
+          }
+        });
+      },
+    });
+  };
+
+  const snoozeTask = async (id: string, snoozedUntil: string | null) => {
+    if (!user) return;
+    const existing = tasks.find((t) => t.id === id);
+    const prevSnoozed = existing?.snoozedUntil ?? null;
     await runWrite(() =>
       updateDoc(doc(db, "users", user.uid, "tasks", id), {
         schemaVersion: CURRENT_SCHEMA_VERSION,
-        completed,
-        completedAt: completed ? new Date().toISOString() : null,
-        completedDate: completed ? toLocalDateKey(new Date()) : null,
+        snoozedUntil,
+      })
+    );
+    pushUndo({
+      label: snoozedUntil
+        ? `Snoozed "${existing?.title || "task"}" until ${snoozedUntil}`
+        : `Cleared snooze for "${existing?.title || "task"}"`,
+      undo: () =>
+        runWrite(() =>
+          updateDoc(doc(db, "users", user.uid, "tasks", id), {
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            snoozedUntil: prevSnoozed,
+          })
+        ),
+    });
+  };
+
+  const toggleSubtask = async (taskId: string, subtaskId: string) => {
+    if (!user) return;
+    const existing = tasks.find((t) => t.id === taskId);
+    if (!existing) return;
+    const nextSubtasks = (existing.subtasks || []).map((st) =>
+      st.id === subtaskId ? { ...st, done: !st.done } : st
+    );
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "tasks", taskId), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        subtasks: nextSubtasks,
       })
     );
   };
 
   const deleteTask = async (id: string) => {
     if (!user) return;
+    const snapshot = tasks.find((t) => t.id === id);
     await runWrite(() => deleteDoc(doc(db, "users", user.uid, "tasks", id)));
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted "${snapshot.title}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "tasks", id), rest)
+          ),
+      });
+    }
   };
 
   const saveYearSummary = async (year: number) => {
@@ -765,6 +1020,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         dataLoading,
         dataError,
         clearDataError,
+        syncStatus,
+        undoAction,
+        runUndo,
+        dismissUndo,
         selectedYear,
         setSelectedYear,
         availableYears,
@@ -774,6 +1033,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         habits,
         habitLogs,
         logsByDate,
+        restDays,
+        restDaysByDate,
+        toggleRestDay,
         tasks,
         signInWithGoogle,
         signOut,
@@ -786,6 +1048,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         addTask,
         updateTask,
         toggleTaskComplete,
+        snoozeTask,
+        toggleSubtask,
         deleteTask,
         runMigrationDryRun,
         applyMigration,
