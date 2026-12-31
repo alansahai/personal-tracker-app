@@ -163,6 +163,18 @@ service cloud.firestore {
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
     }
 
+    function isValidWeeklyReview(weekId, d) {
+      return weekId.matches('^\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])$')
+        && d.weekKey == weekId
+        && isDateKey(d.startKey)
+        && isDateKey(d.endKey)
+        && d.highlight is string
+        && d.highlight.size() <= 500
+        && d.noteForNextWeek is string
+        && d.noteForNextWeek.size() <= 2000
+        && isIsoString(d.updatedAt);
+    }
+
     // Explicit per-collection rules (no recursive {document=**} allow rule)
     match /users/{userId} {
       allow read: if isOwner(userId);
@@ -209,6 +221,12 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidGoal(request.resource.data);
         allow delete: if isOwner(userId);
+      }
+
+      match /weeklyReviews/{weekId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidWeeklyReview(weekId, request.resource.data);
+        allow delete: if false;
       }
 
       match /migrations/{migrationId} {

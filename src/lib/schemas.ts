@@ -13,6 +13,7 @@ import {
   TaskRecurrence,
   TaskSubtask,
   UserProfile,
+  WeeklyReview,
   YearGoalMeta,
   YearSummary,
 } from "@/types/tracker";
@@ -528,4 +529,35 @@ export function normalizeGoal(
     createdAt,
     updatedAt,
   };
+}
+
+export const weeklyReviewSchema = z.object({
+  weekKey: z
+    .string()
+    .regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/, "Week key must be YYYY-Www"),
+  startKey: dateKeySchema,
+  endKey: dateKeySchema,
+  highlight: z.string().max(500).default(""),
+  noteForNextWeek: z.string().max(2000).default(""),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export function normalizeWeeklyReview(
+  weekId: string,
+  raw: Record<string, unknown>
+): WeeklyReview | null {
+  if (!/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(weekId)) return null;
+  const parsed = weeklyReviewSchema.safeParse({
+    weekKey: weekId,
+    startKey: typeof raw.startKey === "string" ? raw.startKey : "",
+    endKey: typeof raw.endKey === "string" ? raw.endKey : "",
+    highlight: typeof raw.highlight === "string" ? raw.highlight : "",
+    noteForNextWeek:
+      typeof raw.noteForNextWeek === "string" ? raw.noteForNextWeek : "",
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  });
+  return parsed.success ? parsed.data : null;
 }

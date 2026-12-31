@@ -7,6 +7,7 @@ import { formatShortDate, getDeadlineStatus } from "@/lib/dates";
 import { QuickLogBar } from "./QuickLogBar";
 import { ContributionHeatmap } from "./ContributionHeatmap";
 import { MonthlyRecapCard } from "./MonthlyRecapCard";
+import { WeeklyReviewCard } from "./WeeklyReviewCard";
 import {
   ArrowRight,
   CalendarClock,
@@ -212,6 +213,9 @@ export function DashboardView({
 
       {/* Monthly Recap Card */}
       <MonthlyRecapCard year={selectedYear} />
+
+      {/* Weekly Review & Insights */}
+      <WeeklyReviewCard />
 
       {/* Upcoming Deadlines Snapshot */}
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">

@@ -42,6 +42,7 @@ import {
   PlannerTask,
   RestDay,
   UserProfile,
+  WeeklyReview,
   YearSummary,
 } from "@/types/tracker";
 import {
@@ -56,6 +57,7 @@ import {
   normalizeProfile,
   normalizeRestDay,
   normalizeTask,
+  normalizeWeeklyReview,
   normalizeYearSummary,
 } from "@/lib/schemas";
 import {
@@ -167,6 +169,8 @@ interface TrackerContextValue {
   updateGoal: (id: string, updates: Partial<Goal>) => Promise<void>;
   toggleGoalMilestone: (goalId: string, milestoneId: string) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
+  weeklyReviews: Record<string, WeeklyReview>;
+  saveWeeklyReview: (review: Omit<WeeklyReview, "updatedAt">) => Promise<void>;
   runMigrationDryRun: () => Promise<MigrationDryRunReport>;
   applyMigration: (
     plan: MigrationDryRunReport
@@ -213,6 +217,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
+  const [weeklyReviews, setWeeklyReviews] = useState<Record<string, WeeklyReview>>({});
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [hasPendingWrites, setHasPendingWrites] = useState<boolean>(false);
   const [undoAction, setUndoAction] = useState<UndoActionState | null>(null);
@@ -470,6 +475,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setYearSummaries({});
       setTasks([]);
       setGoals([]);
+      setWeeklyReviews({});
       setHasPendingWrites(false);
       setDataError(null);
       return;
@@ -577,6 +583,24 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubWeeklyReviews = onSnapshot(
+      collection(db, "users", uid, "weeklyReviews"),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const map: Record<string, WeeklyReview> = {};
+        for (const d of snap.docs) {
+          const parsed = normalizeWeeklyReview(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) map[parsed.weekKey] = parsed;
+        }
+        setWeeklyReviews(map);
+      },
+      handleSnapError
+    );
+
     return () => {
       unsubSync();
       unsubProfile();
@@ -585,6 +609,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubSummaries();
       unsubTasks();
       unsubGoals();
+      unsubWeeklyReviews();
     };
   }, [user, ensureInitialSeed]);
 
@@ -1120,6 +1145,17 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const saveWeeklyReview = async (review: Omit<WeeklyReview, "updatedAt">) => {
+    if (!user) return;
+    const payload: WeeklyReview = {
+      ...review,
+      updatedAt: new Date().toISOString(),
+    };
+    await runWrite(() =>
+      setDoc(doc(db, "users", user.uid, "weeklyReviews", review.weekKey), payload)
+    );
+  };
+
   const runMigrationDryRun = async () => {
     if (!user) {
       throw new Error("Must be signed in to run migration dry run.");
@@ -1191,6 +1227,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         updateGoal,
         toggleGoalMilestone,
         deleteGoal,
+        weeklyReviews,
+        saveWeeklyReview,
         runMigrationDryRun,
         applyMigration,
         importBackupJson,

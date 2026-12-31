@@ -164,3 +164,12 @@ export interface Goal {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface WeeklyReview {
+  weekKey: string; // YYYY-Www (e.g. 2027-W01)
+  startKey: string; // YYYY-MM-DD (Monday)
+  endKey: string; // YYYY-MM-DD (Sunday)
+  highlight: string;
+  noteForNextWeek: string;
+  updatedAt: string;
+}
