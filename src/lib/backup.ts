@@ -17,11 +17,16 @@ import {
 import {
   BackupFileData,
   backupFileSchema,
+  normalizeDayNote,
+  normalizeGoal,
   normalizeHabit,
   normalizeHabitLog,
   normalizeLegacyDayLog,
   normalizeProfile,
+  normalizeRestDay,
   normalizeTask,
+  normalizeWeeklyReview,
+  normalizeYearSummary,
 } from "@/lib/schemas";
 import { buildHabitLogDocId, deriveHabitLogStatus } from "@/lib/scoring";
 
@@ -36,6 +41,11 @@ export interface BackupPayloadV2 {
   habitLogs: Array<Record<string, unknown> & { id: string }>;
   logs: Array<Record<string, unknown> & { id: string }>;
   tasks: Array<Record<string, unknown> & { id: string }>;
+  restDays: Array<Record<string, unknown> & { id: string }>;
+  yearSummaries: Array<Record<string, unknown> & { id: string }>;
+  goals: Array<Record<string, unknown> & { id: string }>;
+  weeklyReviews: Array<Record<string, unknown> & { id: string }>;
+  dayNotes: Array<Record<string, unknown> & { id: string }>;
 }
 
 /**
@@ -47,14 +57,35 @@ export async function exportUserDataReadOnly(
   email: string,
   firestore: Firestore = db
 ): Promise<BackupPayloadV2> {
-  const [profileSnap, habitsSnap, habitLogsSnap, legacyLogsSnap, tasksSnap] =
-    await Promise.all([
-      getDoc(doc(firestore, "users", uid)),
-      getDocs(collection(firestore, "users", uid, "habits")),
-      getDocs(collection(firestore, "users", uid, "habitLogs")),
-      getDocs(collection(firestore, "users", uid, "logs")),
-      getDocs(collection(firestore, "users", uid, "tasks")),
-    ]);
+  const [
+    profileSnap,
+    habitsSnap,
+    habitLogsSnap,
+    legacyLogsSnap,
+    tasksSnap,
+    restDaysSnap,
+    yearSummariesSnap,
+    goalsSnap,
+    weeklyReviewsSnap,
+    dayNotesSnap,
+  ] = await Promise.all([
+    getDoc(doc(firestore, "users", uid)),
+    getDocs(collection(firestore, "users", uid, "habits")),
+    getDocs(collection(firestore, "users", uid, "habitLogs")),
+    getDocs(collection(firestore, "users", uid, "logs")),
+    getDocs(collection(firestore, "users", uid, "tasks")),
+    getDocs(collection(firestore, "users", uid, "restDays")),
+    getDocs(collection(firestore, "users", uid, "yearSummaries")),
+    getDocs(collection(firestore, "users", uid, "goals")),
+    getDocs(collection(firestore, "users", uid, "weeklyReviews")),
+    getDocs(collection(firestore, "users", uid, "dayNotes")),
+  ]);
+
+  const mapDocs = (docs: Array<{ id: string; data: () => unknown }>) =>
+    docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Record<string, unknown>),
+    }));
 
   return {
     exportedAt: new Date().toISOString(),
@@ -65,22 +96,15 @@ export async function exportUserDataReadOnly(
     profile: profileSnap.exists()
       ? (profileSnap.data() as Record<string, unknown>)
       : null,
-    habits: habitsSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Record<string, unknown>),
-    })),
-    habitLogs: habitLogsSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Record<string, unknown>),
-    })),
-    logs: legacyLogsSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Record<string, unknown>),
-    })),
-    tasks: tasksSnap.docs.map((d) => ({
-      id: d.id,
-      ...(d.data() as Record<string, unknown>),
-    })),
+    habits: mapDocs(habitsSnap.docs),
+    habitLogs: mapDocs(habitLogsSnap.docs),
+    logs: mapDocs(legacyLogsSnap.docs),
+    tasks: mapDocs(tasksSnap.docs),
+    restDays: mapDocs(restDaysSnap.docs),
+    yearSummaries: mapDocs(yearSummariesSnap.docs),
+    goals: mapDocs(goalsSnap.docs),
+    weeklyReviews: mapDocs(weeklyReviewsSnap.docs),
+    dayNotes: mapDocs(dayNotesSnap.docs),
   };
 }
 
@@ -191,6 +215,11 @@ export interface BackupImportResult {
   restoredHabits: number;
   restoredHabitLogs: number;
   restoredTasks: number;
+  restoredRestDays: number;
+  restoredYearSummaries: number;
+  restoredGoals: number;
+  restoredWeeklyReviews: number;
+  restoredDayNotes: number;
 }
 
 /**
@@ -321,6 +350,80 @@ export async function importBackupToFirestore(
     restoredTasks++;
   }
 
+  let restoredRestDays = 0;
+  for (const rawRest of backup.restDays || []) {
+    const id = typeof rawRest.id === "string" ? rawRest.id : "";
+    if (!id) continue;
+    const normalized = normalizeRestDay(id, rawRest);
+    if (!normalized) continue;
+    ops.push({
+      ref: doc(firestore, "users", uid, "restDays", normalized.date),
+      data: { ...normalized },
+    });
+    restoredRestDays++;
+  }
+
+  let restoredYearSummaries = 0;
+  for (const rawSummary of backup.yearSummaries || []) {
+    const id = typeof rawSummary.id === "string" ? rawSummary.id : "";
+    if (!id) continue;
+    const normalized = normalizeYearSummary(id, rawSummary);
+    if (!normalized) continue;
+    ops.push({
+      ref: doc(firestore, "users", uid, "yearSummaries", String(normalized.year)),
+      data: { ...normalized },
+    });
+    restoredYearSummaries++;
+  }
+
+  let restoredGoals = 0;
+  for (const rawGoal of backup.goals || []) {
+    const id = typeof rawGoal.id === "string" ? rawGoal.id : "";
+    if (!id) continue;
+    const normalized = normalizeGoal(id, rawGoal);
+    const { id: _id, milestones, ...rest } = normalized;
+    void _id;
+    ops.push({
+      ref: doc(firestore, "users", uid, "goals", id),
+      data: {
+        ...rest,
+        milestones: milestones.map((m) => ({
+          id: m.id,
+          title: m.title,
+          done: m.done,
+          ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+        })),
+      },
+    });
+    restoredGoals++;
+  }
+
+  let restoredWeeklyReviews = 0;
+  for (const rawReview of backup.weeklyReviews || []) {
+    const id = typeof rawReview.id === "string" ? rawReview.id : "";
+    if (!id) continue;
+    const normalized = normalizeWeeklyReview(id, rawReview);
+    if (!normalized) continue;
+    ops.push({
+      ref: doc(firestore, "users", uid, "weeklyReviews", normalized.weekKey),
+      data: { ...normalized },
+    });
+    restoredWeeklyReviews++;
+  }
+
+  let restoredDayNotes = 0;
+  for (const rawNote of backup.dayNotes || []) {
+    const id = typeof rawNote.id === "string" ? rawNote.id : "";
+    if (!id) continue;
+    const normalized = normalizeDayNote(id, rawNote);
+    if (!normalized) continue;
+    ops.push({
+      ref: doc(firestore, "users", uid, "dayNotes", normalized.date),
+      data: { ...normalized },
+    });
+    restoredDayNotes++;
+  }
+
   const BATCH_LIMIT = 400;
   for (let i = 0; i < ops.length; i += BATCH_LIMIT) {
     const chunk = ops.slice(i, i + BATCH_LIMIT);
@@ -336,5 +439,10 @@ export async function importBackupToFirestore(
     restoredHabits,
     restoredHabitLogs,
     restoredTasks,
+    restoredRestDays,
+    restoredYearSummaries,
+    restoredGoals,
+    restoredWeeklyReviews,
+    restoredDayNotes,
   };
 }

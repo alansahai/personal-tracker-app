@@ -38,7 +38,7 @@ import { CURRENT_SCHEMA_VERSION, UserProfile } from "@/types/tracker";
 // @ts-ignore - ESM helper script tested directly against emulator
 import { copyHabitLogsBackToLegacyLogs } from "../scripts/rollback-habitlogs-to-logs.mjs";
 
-const PROJECT_ID = "alan-personal-tracker";
+const PROJECT_ID = "demo-personal-tracker";
 const OWNER_UID = "alan-uid-1";
 const OWNER_EMAIL = "alansahai123@gmail.com";
 
@@ -445,6 +445,11 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       restoredHabits: 2,
       restoredHabitLogs: 2,
       restoredTasks: 1,
+      restoredRestDays: 0,
+      restoredYearSummaries: 0,
+      restoredGoals: 0,
+      restoredWeeklyReviews: 0,
+      restoredDayNotes: 0,
     });
 
     const restoredReadingLog = await getDoc(
@@ -493,5 +498,114 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       collection(ownerDb(), "users", OWNER_UID, "habitLogs")
     );
     expect(remainingV2Logs.size).toBe(3);
+  });
+
+  it("enforces Phase 2-4 security rules for restDays, yearSummaries, goals, weeklyReviews, and dayNotes", async () => {
+    const db = ownerDb();
+
+    // restDays valid create & delete allowed; invalid date rejected
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "restDays", "2027-01-15"), {
+        date: "2027-01-15",
+        reason: "Travel",
+        createdAt: "2027-01-15T08:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "restDays", "bad-date"), {
+        date: "bad-date",
+        reason: "Bad",
+        createdAt: "2027-01-15T08:00:00.000Z",
+      })
+    );
+    await assertSucceeds(
+      deleteDoc(doc(db, "users", OWNER_UID, "restDays", "2027-01-15"))
+    );
+
+    // yearSummaries valid create; delete denied
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "yearSummaries", "2027"), {
+        year: 2027,
+        totalCheckIns: 100,
+        activeDays: 90,
+        stretchHits: 20,
+        habitDaysCompleted: { h1: 90 },
+        habitTotalValues: { h1: 400 },
+        updatedAt: "2027-12-31T23:59:00.000Z",
+      })
+    );
+    await assertFails(
+      deleteDoc(doc(db, "users", OWNER_UID, "yearSummaries", "2027"))
+    );
+
+    // goals valid create/update/delete; invalid period rejected
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "goals", "g1"), {
+        schemaVersion: 2,
+        title: "Launch 2027",
+        description: "",
+        year: 2027,
+        period: "Q1",
+        targetDate: "2027-03-31",
+        linkedHabitIds: ["h1"],
+        linkedTaskIds: [],
+        milestones: [{ id: "m1", title: "Ship MVP", done: true }],
+        completed: false,
+        createdAt: "2027-01-01T00:00:00.000Z",
+        updatedAt: "2027-01-02T00:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "goals", "g-bad"), {
+        schemaVersion: 2,
+        title: "Bad period",
+        description: "",
+        year: 2027,
+        period: "Q9",
+        targetDate: "2027-03-31",
+        linkedHabitIds: [],
+        linkedTaskIds: [],
+        milestones: [],
+        completed: false,
+        createdAt: "2027-01-01T00:00:00.000Z",
+        updatedAt: "2027-01-01T00:00:00.000Z",
+      })
+    );
+
+    // weeklyReviews valid key; delete denied
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "weeklyReviews", "2027-W02"), {
+        weekKey: "2027-W02",
+        startKey: "2027-01-11",
+        endKey: "2027-01-17",
+        highlight: "Solid mornings",
+        noteForNextWeek: "Protect Friday",
+        updatedAt: "2027-01-17T20:00:00.000Z",
+      })
+    );
+    await assertFails(
+      deleteDoc(doc(db, "users", OWNER_UID, "weeklyReviews", "2027-W02"))
+    );
+
+    // dayNotes valid create/delete; invalid mood rejected; stranger denied
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "dayNotes", "2027-01-10"), {
+        date: "2027-01-10",
+        mood: "great",
+        note: "Focused day",
+        updatedAt: "2027-01-10T22:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "dayNotes", "2027-01-10"), {
+        date: "2027-01-10",
+        mood: "invalid-mood",
+        note: "Bad mood",
+        updatedAt: "2027-01-10T22:00:00.000Z",
+      })
+    );
+    await assertFails(
+      getDoc(doc(strangerDb(), "users", OWNER_UID, "dayNotes", "2027-01-10"))
+    );
   });
 });

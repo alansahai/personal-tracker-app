@@ -25,3 +25,18 @@
    - Choice: Subscribe to `habitLogs` bounded by `[${selectedYear - 1}-12-01, ${selectedYear}-12-31]` and cache multi-year rollups in `users/{uid}/yearSummaries/{year}`.
    - Why: Caps annual Firestore reads to ~13 months per active session while preserving cross-New-Year streak calculation and multi-year history summaries.
 
+8. **Rest Days, Schedules, & Bounded Recovery (Phase 3)**
+   - Choice: Store explicit `restDays/{YYYY-MM-DD}` docs with a soft cap of `MAX_REST_DAYS_PER_MONTH = 2`, and support `daily | weekdays | weekly_count` schedules on each `Habit`. Rest days preserve streaks without requiring habit completions.
+   - Reversibility: Rest days are individually toggleable/deletable; schedules default cleanly to `daily` when omitted.
+
+9. **Focus Timer Persistence via `localStorage` (Phase 4)**
+   - Choice: Store only active focus session timestamps (`startedAtMs`, `targetEndMs`, `pausedRemainingMs`, target metadata) in `localStorage` (`alan_tracker_focus_timer_v1`) rather than polling or writing every second to Firestore, writing to Firestore only when the user logs/completes the session.
+   - Why: Zero extra Firestore writes during focus work while surviving refreshes, mobile backgrounding, and app switching via wall-clock subtraction.
+
+10. **Goals, Weekly Reviews, & Daily Journal Collections (Phase 4)**
+    - Choice: Store `goals/{goalId}`, `weeklyReviews/{YYYY-Www}`, and year-scoped `dayNotes/{YYYY-MM-DD}` under `users/{uid}` with strict Zod normalizers and explicit per-collection security rules (no recursive `{document=**}`).
+    - Why: Keeps insights, milestones, pacing (`on track` / `behind`), and journaling isolated, schema-validated, and exportable without touching legacy collections or adding paid services.
+
+11. **RFC 5545 `.ics` Calendar Export & Native/Fallback PWA Install (Phase 4)**
+    - Choice: Generate valid `.ics` feeds client-side from active `PlannerTask` items with CRLF line folding and exclusive all-day `DTEND` bounds; register a global `beforeinstallprompt` listener on app shell boot plus cross-browser Android/iOS install guidance when native prompt isn't surfaced.
+

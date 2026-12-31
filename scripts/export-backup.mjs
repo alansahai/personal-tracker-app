@@ -65,11 +65,26 @@ async function main() {
     );
   }
 
-  const [habits, habitLogs, logs, tasks] = await Promise.all([
+  const [
+    habits,
+    habitLogs,
+    logs,
+    tasks,
+    restDays,
+    yearSummaries,
+    goals,
+    weeklyReviews,
+    dayNotes,
+  ] = await Promise.all([
     listAllDocs(firestoreBase, `users/${uid}/habits`, token),
     listAllDocs(firestoreBase, `users/${uid}/habitLogs`, token),
     listAllDocs(firestoreBase, `users/${uid}/logs`, token),
     listAllDocs(firestoreBase, `users/${uid}/tasks`, token),
+    listAllDocs(firestoreBase, `users/${uid}/restDays`, token),
+    listAllDocs(firestoreBase, `users/${uid}/yearSummaries`, token),
+    listAllDocs(firestoreBase, `users/${uid}/goals`, token),
+    listAllDocs(firestoreBase, `users/${uid}/weeklyReviews`, token),
+    listAllDocs(firestoreBase, `users/${uid}/dayNotes`, token),
   ]);
 
   const payload = {
@@ -83,6 +98,11 @@ async function main() {
     habitLogs,
     logs,
     tasks,
+    restDays,
+    yearSummaries,
+    goals,
+    weeklyReviews,
+    dayNotes,
   };
 
   const outDir = path.resolve(process.cwd(), "backups");
@@ -93,7 +113,7 @@ async function main() {
 
   console.log(`Backup saved: ${outPath}`);
   console.log(
-    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}`
+    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
   );
 }
 

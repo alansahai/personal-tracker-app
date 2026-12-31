@@ -6,7 +6,7 @@
   `Error: Could not spawn java -version. Please make sure Java is installed and on your system PATH.`
 - **Attempt 2**: Searched system `PATH`, `C:\Program Files`, `C:\Program Files (x86)`, `AppData\Local`, `C:\`, `D:\`, and `winget list` for Java/JDK/Temurin/Adoptium/Corretto/Zulu/OpenJDK. Confirmed no JDK is installed on this Windows host (host-level software installation requires user action outside project scope).
 - **Mitigation**:
-  - Wrote the full emulator test suite in `tests/emulator.rules.test.ts` covering owner/verified-email rules, habit delete denial, V1 habit/task backward compatibility, `habitLogs/` atomic increments, `logs/` freeze, migration idempotency, backup restore round-trip, and rollback copy.
+  - Wrote the full emulator test suite in `tests/emulator.rules.test.ts` covering owner/verified-email rules, habit delete denial, V1 habit/task backward compatibility, `habitLogs/` atomic increments, `logs/` freeze, migration idempotency, backup restore round-trip, rollback copy, and Phase 2–4 rules (`restDays`, `yearSummaries`, `goals`, `weeklyReviews`, `dayNotes`).
   - Verified TypeScript & ESLint compilation of `tests/emulator.rules.test.ts` (`tsc --noEmit` and `npm run lint` passed).
   - Verified REST helper pagination and `copyHabitLogsBackToLegacyLogs` logic with mocked HTTP tests in `tests/schemas-backup-migration.test.ts`.
 - **Action Needed**: Install JDK 21+ on the runner (`winget install EclipseAdoptium.Temurin.21.JDK`) and run `npm run test:emulator`.

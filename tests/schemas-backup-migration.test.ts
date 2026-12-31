@@ -456,5 +456,25 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     });
     expect(goal.period).toBe("annual");
     expect(goal.milestones).toHaveLength(1);
+
+    const parsedBackup = parseAndValidateBackupJson(
+      JSON.stringify({
+        exportedAt: "2027-01-20T00:00:00.000Z",
+        schemaVersion: 2,
+        projectId: "demo-personal-tracker",
+        uid: "u1",
+        email: "alansahai123@gmail.com",
+        habits: [],
+        tasks: [],
+        restDays: [{ id: "2027-01-15", date: "2027-01-15", reason: "Break" }],
+        goals: [{ id: "g1", title: "Ship V2", year: 2027 }],
+        weeklyReviews: [{ id: "2027-W02", weekKey: "2027-W02" }],
+        dayNotes: [{ id: "2027-01-10", date: "2027-01-10", note: "Good" }],
+      })
+    );
+    expect(parsedBackup.restDays).toHaveLength(1);
+    expect(parsedBackup.goals).toHaveLength(1);
+    expect(parsedBackup.weeklyReviews).toHaveLength(1);
+    expect(parsedBackup.dayNotes).toHaveLength(1);
   });
 });

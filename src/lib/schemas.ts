@@ -187,6 +187,11 @@ export const backupFileSchema = z.object({
   habitLogs: z.array(z.record(z.string(), z.unknown())).optional(),
   logs: z.array(z.record(z.string(), z.unknown())).optional(),
   tasks: z.array(z.record(z.string(), z.unknown())).default([]),
+  restDays: z.array(z.record(z.string(), z.unknown())).optional(),
+  yearSummaries: z.array(z.record(z.string(), z.unknown())).optional(),
+  goals: z.array(z.record(z.string(), z.unknown())).optional(),
+  weeklyReviews: z.array(z.record(z.string(), z.unknown())).optional(),
+  dayNotes: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
 export type BackupFileData = z.infer<typeof backupFileSchema>;
