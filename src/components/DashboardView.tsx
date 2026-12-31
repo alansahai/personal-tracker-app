@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import { useTracker } from "@/context/TrackerContext";
-import { computeStreaks } from "@/lib/scoring";
+import { computeStreaks, countCompletedDaysInYear } from "@/lib/scoring";
 import { formatShortDate, getDeadlineStatus } from "@/lib/dates";
 import { QuickLogBar } from "./QuickLogBar";
 import { ContributionHeatmap } from "./ContributionHeatmap";
@@ -22,8 +22,18 @@ export function DashboardView({
 }: {
   onNavigate: (tab: "dashboard" | "habits" | "tasks" | "settings") => void;
 }) {
-  const { profile, habits, logsByDate, tasks } = useTracker();
-  const [year, setYear] = useState<number>(profile.targetYear || 2027);
+  const {
+    profile,
+    habits,
+    logsByDate,
+    tasks,
+    selectedYear,
+    setSelectedYear,
+  } = useTracker();
+
+  const yearMeta = profile.yearSettings?.[String(selectedYear)];
+  const activeMotto = yearMeta?.motto || profile.motto;
+  const focusLabel = yearMeta?.focusLabel || `${selectedYear} Focus`;
 
   const overallStreaks = useMemo(
     () => computeStreaks(habits, logsByDate),
@@ -74,11 +84,11 @@ export function DashboardView({
                   {profile.handle}
                 </span>
                 <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-mono-num text-[11px] font-semibold text-emerald-400">
-                  2027 Focus
+                  {focusLabel}
                 </span>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
-                {profile.motto}
+                {activeMotto}
               </p>
             </div>
           </div>
@@ -112,15 +122,20 @@ export function DashboardView({
       {/* 5-Second Quick Log Bar */}
       <QuickLogBar />
 
-      {/* 365-Day GitHub Contribution Heatmap */}
-      <ContributionHeatmap year={year} onYearChange={setYear} />
+      {/* Yearly GitHub Contribution Heatmap */}
+      <ContributionHeatmap
+        year={selectedYear}
+        onYearChange={setSelectedYear}
+      />
 
-      {/* Pinned Yearly Goals (like GitHub Pinned Repos) */}
+      {/* Pinned Yearly Goals */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Pin className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold">Pinned 2027 Goals</h2>
+            <h2 className="text-sm font-semibold">
+              Pinned {selectedYear} Goals
+            </h2>
           </div>
           <button
             type="button"
@@ -134,9 +149,15 @@ export function DashboardView({
         <div className="grid gap-3 sm:grid-cols-2">
           {pinnedHabits.map((habit) => {
             const streaks = computeStreaks(habits, logsByDate, habit.id);
+            const yearly = countCompletedDaysInYear(
+              selectedYear,
+              habits,
+              logsByDate,
+              habit.id
+            );
             const pct = Math.min(
               100,
-              Math.round((streaks.totalDays / 365) * 100)
+              Math.round((yearly.completedDays / yearly.daysInYear) * 100)
             );
             return (
               <div
@@ -161,7 +182,9 @@ export function DashboardView({
 
                 <div className="mt-3">
                   <div className="mb-1 flex justify-between font-mono-num text-[11px] text-[var(--text-secondary)]">
-                    <span>{streaks.totalDays} / 365 days</span>
+                    <span>
+                      {yearly.completedDays} / {yearly.daysInYear} days
+                    </span>
                     <span>{pct}%</span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
@@ -178,7 +201,7 @@ export function DashboardView({
       </section>
 
       {/* Monthly Recap Card */}
-      <MonthlyRecapCard year={year} />
+      <MonthlyRecapCard year={selectedYear} />
 
       {/* Upcoming Deadlines Snapshot */}
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">

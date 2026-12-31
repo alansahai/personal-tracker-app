@@ -1,16 +1,21 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
 import { computeMonthlyRecap } from "@/lib/scoring";
 import { Award, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 
 export function MonthlyRecapCard({ year }: { year: number }) {
   const { habits, logsByDate, tasks } = useTracker();
-  const now = new Date();
-  const [monthIdx, setMonthIdx] = useState<number>(
-    year === now.getFullYear() ? now.getMonth() : 0
-  );
+  const [monthIdx, setMonthIdx] = useState<number>(() => {
+    const now = new Date();
+    return year === now.getFullYear() ? now.getMonth() : 0;
+  });
+
+  useEffect(() => {
+    const now = new Date();
+    setMonthIdx(year === now.getFullYear() ? now.getMonth() : 0);
+  }, [year]);
 
   const recap = computeMonthlyRecap(year, monthIdx, habits, logsByDate, tasks);
 
@@ -57,7 +62,7 @@ export function MonthlyRecapCard({ year }: { year: number }) {
             {recap.consistencyPct}%
           </p>
           <p className="font-mono-num text-[11px] text-[var(--text-secondary)]">
-            {recap.activeDays}/{recap.daysInMonth} days
+            {recap.activeDays}/{recap.elapsedDays} elapsed ({recap.daysInMonth}d)
           </p>
         </div>
 

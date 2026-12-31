@@ -39,7 +39,7 @@ export function ContributionHeatmap({
   year: number;
   onYearChange: (y: number) => void;
 }) {
-  const { habits, logsByDate, profile } = useTracker();
+  const { habits, logsByDate, profile, availableYears } = useTracker();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [hoveredInfo, setHoveredInfo] = useState<{
     dateKey: string;
@@ -105,8 +105,8 @@ export function ContributionHeatmap({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {[2026, 2027].map((y) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {availableYears.map((y) => (
             <button
               key={y}
               type="button"

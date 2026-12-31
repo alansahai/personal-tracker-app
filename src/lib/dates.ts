@@ -5,6 +5,14 @@
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+export function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function getDaysInYear(year: number): number {
+  return isLeapYear(year) ? 366 : 365;
+}
+
 export function isValidDateKey(key: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
   const [y, m, d] = key.split("-").map(Number);
@@ -73,6 +81,42 @@ export function addCalendarDays(key: string, deltaDays: number): string {
   const mm = String(utc.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(utc.getUTCDate()).padStart(2, "0");
   return `${yy}-${mm}-${dd}`;
+}
+
+/**
+ * Derives sorted unique years from the current date, profile settings, and user data.
+ * Never relies on hardcoded years.
+ */
+export function deriveAvailableYears(params: {
+  currentYear: number;
+  targetYear?: number;
+  dateKeys?: string[];
+  summaryYears?: number[];
+  configuredYears?: number[];
+}): number[] {
+  const years = new Set<number>();
+  years.add(params.currentYear);
+  if (
+    typeof params.targetYear === "number" &&
+    params.targetYear >= 2020 &&
+    params.targetYear <= 2100
+  ) {
+    years.add(params.targetYear);
+  }
+  for (const y of params.summaryYears || []) {
+    if (Number.isInteger(y) && y >= 2020 && y <= 2100) years.add(y);
+  }
+  for (const y of params.configuredYears || []) {
+    if (Number.isInteger(y) && y >= 2020 && y <= 2100) years.add(y);
+  }
+  for (const key of params.dateKeys || []) {
+    const match = /^(\d{4})-/.exec(key || "");
+    if (match) {
+      const y = Number(match[1]);
+      if (y >= 2020 && y <= 2100) years.add(y);
+    }
+  }
+  return Array.from(years).sort((a, b) => a - b);
 }
 
 export function formatDisplayDate(key: string): string {

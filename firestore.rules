@@ -33,8 +33,26 @@ service cloud.firestore {
         && d.targetYear >= 2020
         && d.targetYear <= 2100
         && isIsoString(d.createdAt)
+        && (!('yearSettings' in d) || d.yearSettings is map)
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2))
         && (!('lastMigratedAt' in d) || isIsoString(d.lastMigratedAt));
+    }
+
+    function isValidYearSummary(yearId, d) {
+      return yearId.matches('^\\d{4}$')
+        && d.year is int
+        && d.year >= 2020
+        && d.year <= 2100
+        && d.totalCheckIns is int
+        && d.totalCheckIns >= 0
+        && d.activeDays is int
+        && d.activeDays >= 0
+        && d.activeDays <= 366
+        && d.stretchHits is int
+        && d.stretchHits >= 0
+        && d.habitDaysCompleted is map
+        && d.habitTotalValues is map
+        && isIsoString(d.updatedAt);
     }
 
     function isValidHabit(d) {
@@ -118,6 +136,12 @@ service cloud.firestore {
       match /habitLogs/{logId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidHabitLog(logId, request.resource.data);
+        allow delete: if false;
+      }
+
+      match /yearSummaries/{yearId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidYearSummary(yearId, request.resource.data);
         allow delete: if false;
       }
 

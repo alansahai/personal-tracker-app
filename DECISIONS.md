@@ -20,3 +20,8 @@
 
 6. **Emulator Isolation During Local Tests**
    - Choice: `src/lib/firebase.ts` activates `demo-personal-tracker` + `connectAuthEmulator`/`connectFirestoreEmulator` whenever `NEXT_PUBLIC_USE_EMULATOR=true` so local dev/browser tests never touch the live Firebase project.
+
+7. **Year-Scoped `habitLogs` Queries & `yearSummaries` Rollups (Phase 2)**
+   - Choice: Subscribe to `habitLogs` bounded by `[${selectedYear - 1}-12-01, ${selectedYear}-12-31]` and cache multi-year rollups in `users/{uid}/yearSummaries/{year}`.
+   - Why: Caps annual Firestore reads to ~13 months per active session while preserving cross-New-Year streak calculation and multi-year history summaries.
+

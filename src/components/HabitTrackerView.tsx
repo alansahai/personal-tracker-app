@@ -2,7 +2,11 @@
 
 import React, { useMemo, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
-import { computeStreaks, deriveHabitLogStatus } from "@/lib/scoring";
+import {
+  computeStreaks,
+  countCompletedDaysInYear,
+  deriveHabitLogStatus,
+} from "@/lib/scoring";
 import { toLocalDateKey } from "@/lib/dates";
 import { Habit, HabitType } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
@@ -23,6 +27,7 @@ export function HabitTrackerView() {
   const {
     habits,
     logsByDate,
+    selectedYear,
     addHabit,
     updateHabit,
     toggleArchiveHabit,
@@ -145,7 +150,7 @@ export function HabitTrackerView() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div>
           <h1 className="text-lg font-bold tracking-tight">
-            2027 Habits &amp; Yearly Goals
+            Habits &amp; Yearly Goals ({selectedYear})
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             Commitments are protected—habits can be edited or archived, never
@@ -187,20 +192,18 @@ export function HabitTrackerView() {
           {activeHabits.map((habit) => {
             const entry = logsByDate[selectedDate]?.[habit.id];
             const streaks = computeStreaks(habits, logsByDate, habit.id);
+            const yearly = countCompletedDaysInYear(
+              selectedYear,
+              habits,
+              logsByDate,
+              habit.id
+            );
             const status = entry
               ? deriveHabitLogStatus(entry)
               : { completed: false, stretched: false };
             const metMin = status.completed;
             const metStretch = status.stretched && habit.type !== "boolean";
             const displayMin = entry?.minTargetSnapshot ?? habit.minTarget;
-
-            const totalUnits = Object.values(logsByDate).reduce(
-              (sum, dayMap) => {
-                const e = dayMap[habit.id];
-                return sum + (e?.value || 0);
-              },
-              0
-            );
 
             return (
               <article
@@ -255,11 +258,11 @@ export function HabitTrackerView() {
                       Best {streaks.longest}d
                     </span>
                     <span className="font-mono-num">
-                      {streaks.totalDays}/365 days
+                      {yearly.completedDays}/{yearly.daysInYear} days ({selectedYear})
                     </span>
                     {habit.type !== "boolean" && (
                       <span className="font-mono-num">
-                        Total: {totalUnits} {habit.unit}
+                        Total: {yearly.totalUnits} {habit.unit}
                       </span>
                     )}
                   </div>

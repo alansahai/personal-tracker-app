@@ -27,6 +27,7 @@ import {
   getDoc,
   query,
   orderBy,
+  where,
   runTransaction,
   increment,
 } from "firebase/firestore";
@@ -37,15 +38,21 @@ import {
   HabitLog,
   PlannerTask,
   UserProfile,
+  YearSummary,
 } from "@/types/tracker";
-import { toLocalDateKey } from "@/lib/dates";
+import { deriveAvailableYears, toLocalDateKey } from "@/lib/dates";
 import {
   normalizeHabit,
   normalizeHabitLog,
   normalizeProfile,
   normalizeTask,
+  normalizeYearSummary,
 } from "@/lib/schemas";
-import { buildHabitLogDocId, HabitLogsByDate } from "@/lib/scoring";
+import {
+  buildHabitLogDocId,
+  computeYearSummary,
+  HabitLogsByDate,
+} from "@/lib/scoring";
 import {
   BackupImportResult,
   importBackupToFirestore,
@@ -57,15 +64,18 @@ import {
   MigrationDryRunReport,
 } from "@/lib/migration";
 
+const CURRENT_YEAR = new Date().getFullYear();
+
 const DEFAULT_PROFILE: UserProfile = {
   schemaVersion: CURRENT_SCHEMA_VERSION,
   displayName: "Alan S",
   handle: "@alansahai",
   motto:
-    "Small daily commits build extraordinary years. 365 days of relentless focus.",
+    "Small daily commits build extraordinary years. Compounding every single day.",
   heatmapTheme: "github-green",
   colorMode: "dark",
-  targetYear: 2027,
+  targetYear: CURRENT_YEAR,
+  yearSettings: {},
   createdAt: new Date().toISOString(),
 };
 
@@ -76,6 +86,11 @@ interface TrackerContextValue {
   dataLoading: boolean;
   dataError: string | null;
   clearDataError: () => void;
+  selectedYear: number;
+  setSelectedYear: (y: number) => void;
+  availableYears: number[];
+  yearSummaries: Record<number, YearSummary>;
+  saveYearSummary: (year: number) => Promise<void>;
   profile: UserProfile;
   habits: Habit[];
   habitLogs: HabitLog[];
@@ -157,11 +172,31 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
+  const [selectedYear, setSelectedYear] = useState<number>(CURRENT_YEAR);
   const [habits, setHabits] = useState<Habit[]>([]);
   const [habitLogs, setHabitLogs] = useState<HabitLog[]>([]);
+  const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
 
   const clearDataError = useCallback(() => setDataError(null), []);
+
+  const availableYears = useMemo(() => {
+    const dateKeys: string[] = [
+      ...habits.map((h) => h.startDate),
+      ...habitLogs.map((l) => l.date),
+      ...tasks.map((t) => t.deadline),
+    ];
+    const configuredYears = Object.keys(profile.yearSettings || {})
+      .map(Number)
+      .filter((n) => !Number.isNaN(n));
+    return deriveAvailableYears({
+      currentYear: new Date().getFullYear(),
+      targetYear: profile.targetYear,
+      dateKeys,
+      summaryYears: Object.keys(yearSummaries).map(Number),
+      configuredYears: [...configuredYears, selectedYear],
+    });
+  }, [habits, habitLogs, tasks, profile.targetYear, profile.yearSettings, yearSummaries, selectedYear]);
 
   const logsByDate = useMemo<HabitLogsByDate>(() => {
     const map: HabitLogsByDate = {};
@@ -326,11 +361,12 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Firestore real-time listeners (reads habits, V2 habitLogs, and tasks; never writes to legacy logs/)
+  // Core user/habits/tasks/yearSummaries listeners (independent of selectedYear)
   useEffect(() => {
     if (!user) {
       setHabits([]);
       setHabitLogs([]);
+      setYearSummaries({});
       setTasks([]);
       setDataError(null);
       return;
@@ -374,18 +410,18 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
-    const unsubHabitLogs = onSnapshot(
-      collection(db, "users", uid, "habitLogs"),
+    const unsubSummaries = onSnapshot(
+      collection(db, "users", uid, "yearSummaries"),
       (snap) => {
-        const list: HabitLog[] = [];
+        const map: Record<number, YearSummary> = {};
         for (const d of snap.docs) {
-          const parsed = normalizeHabitLog(
+          const parsed = normalizeYearSummary(
             d.id,
             d.data() as Record<string, unknown>
           );
-          if (parsed) list.push(parsed);
+          if (parsed) map[parsed.year] = parsed;
         }
-        setHabitLogs(list);
+        setYearSummaries(map);
       },
       handleSnapError
     );
@@ -404,10 +440,43 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubProfile();
       unsubHabits();
-      unsubHabitLogs();
+      unsubSummaries();
       unsubTasks();
     };
   }, [user, ensureInitialSeed]);
+
+  // Year-scoped habitLogs listener to bound Firestore reads across multi-year usage
+  // Includes December of selectedYear - 1 so New Year's streaks compute accurately.
+  useEffect(() => {
+    if (!user) return;
+    const uid = user.uid;
+    const startBound = `${selectedYear - 1}-12-01`;
+    const endBound = `${selectedYear}-12-31`;
+
+    const unsubHabitLogs = onSnapshot(
+      query(
+        collection(db, "users", uid, "habitLogs"),
+        where("date", ">=", startBound),
+        where("date", "<=", endBound)
+      ),
+      (snap) => {
+        const list: HabitLog[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeHabitLog(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setHabitLogs(list);
+      },
+      (err) => {
+        setDataError(formatFirestoreError(err));
+      }
+    );
+
+    return () => unsubHabitLogs();
+  }, [user, selectedYear]);
 
   const signInWithGoogle = async () => {
     setAuthError(null);
@@ -653,6 +722,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     await runWrite(() => deleteDoc(doc(db, "users", user.uid, "tasks", id)));
   };
 
+  const saveYearSummary = async (year: number) => {
+    if (!user) return;
+    const summary = computeYearSummary(year, habits, logsByDate);
+    await runWrite(() =>
+      setDoc(doc(db, "users", user.uid, "yearSummaries", String(year)), summary)
+    );
+  };
+
   const runMigrationDryRun = async () => {
     if (!user) {
       throw new Error("Must be signed in to run migration dry run.");
@@ -688,6 +765,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         dataLoading,
         dataError,
         clearDataError,
+        selectedYear,
+        setSelectedYear,
+        availableYears,
+        yearSummaries,
+        saveYearSummary,
         profile,
         habits,
         habitLogs,

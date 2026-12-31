@@ -45,6 +45,11 @@ export function SettingsView() {
     habits,
     habitLogs,
     tasks,
+    selectedYear,
+    availableYears,
+    setSelectedYear,
+    yearSummaries,
+    saveYearSummary,
     updateProfile,
     signOut,
     runMigrationDryRun,
@@ -55,7 +60,10 @@ export function SettingsView() {
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [handle, setHandle] = useState(profile.handle);
   const [motto, setMotto] = useState(profile.motto);
+  const [yearMotto, setYearMotto] = useState("");
+  const [yearFocusLabel, setYearFocusLabel] = useState("");
   const [saved, setSaved] = useState(false);
+  const [summarySaved, setSummarySaved] = useState(false);
 
   const [exporting, setExporting] = useState(false);
   const [exportSummary, setExportSummary] = useState<string | null>(null);
@@ -76,15 +84,30 @@ export function SettingsView() {
     setDisplayName(profile.displayName);
     setHandle(profile.handle);
     setMotto(profile.motto);
-  }, [profile.displayName, profile.handle, profile.motto]);
+    const meta = profile.yearSettings?.[String(selectedYear)];
+    setYearMotto(meta?.motto || "");
+    setYearFocusLabel(meta?.focusLabel || `${selectedYear} Focus`);
+  }, [
+    profile.displayName,
+    profile.handle,
+    profile.motto,
+    profile.yearSettings,
+    selectedYear,
+  ]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const nextYearSettings = { ...(profile.yearSettings || {}) };
+      nextYearSettings[String(selectedYear)] = {
+        motto: yearMotto.trim(),
+        focusLabel: yearFocusLabel.trim() || `${selectedYear} Focus`,
+      };
       await updateProfile({
         displayName: displayName.trim() || "Alan S",
         handle: handle.trim() || "@alansahai",
         motto: motto.trim(),
+        yearSettings: nextYearSettings,
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -246,7 +269,7 @@ export function SettingsView() {
               htmlFor="set-motto"
               className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
             >
-              Motto / Bio
+              Default Motto / Bio
             </label>
             <input
               id="set-motto"
@@ -255,6 +278,88 @@ export function SettingsView() {
               onChange={(e) => setMotto(e.target.value)}
               className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-sm outline-none focus:border-emerald-500"
             />
+          </div>
+
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">
+                Per-Year Motto &amp; Focus Badge
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {availableYears.map((y) => (
+                  <button
+                    key={y}
+                    type="button"
+                    onClick={() => setSelectedYear(y)}
+                    className={`rounded-lg px-2 py-0.5 font-mono-num text-[11px] font-medium ${
+                      selectedYear === y
+                        ? "bg-emerald-600 text-white"
+                        : "border border-[var(--border-default)] text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    {y}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="set-year-focus"
+                  className="mb-1 block text-[11px] text-[var(--text-secondary)]"
+                >
+                  {selectedYear} Focus Badge
+                </label>
+                <input
+                  id="set-year-focus"
+                  type="text"
+                  value={yearFocusLabel}
+                  onChange={(e) => setYearFocusLabel(e.target.value)}
+                  placeholder={`${selectedYear} Focus`}
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="set-year-motto"
+                  className="mb-1 block text-[11px] text-[var(--text-secondary)]"
+                >
+                  {selectedYear} Motto (overrides default)
+                </label>
+                <input
+                  id="set-year-motto"
+                  type="text"
+                  value={yearMotto}
+                  onChange={(e) => setYearMotto(e.target.value)}
+                  placeholder="Optional year-specific motto"
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-[var(--text-secondary)]">
+              <span>
+                {yearSummaries[selectedYear]
+                  ? `Cached ${selectedYear} summary: ${yearSummaries[selectedYear].totalCheckIns} check-ins across ${yearSummaries[selectedYear].activeDays} days`
+                  : `No saved ${selectedYear} summary snapshot yet.`}
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await saveYearSummary(selectedYear);
+                    setSummarySaved(true);
+                    setTimeout(() => setSummarySaved(false), 2000);
+                  } catch {
+                    // Banner displays error
+                  }
+                }}
+                className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 font-medium text-[var(--text-primary)] hover:border-emerald-500/50"
+              >
+                {summarySaved
+                  ? "Summary Saved"
+                  : `Save ${selectedYear} Summary`}
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-3">

@@ -1,5 +1,10 @@
-import { Habit, HabitLog, PlannerTask } from "@/types/tracker";
-import { addCalendarDays, diffCalendarDays, toLocalDateKey } from "./dates";
+import { Habit, HabitLog, PlannerTask, YearSummary } from "@/types/tracker";
+import {
+  addCalendarDays,
+  diffCalendarDays,
+  getDaysInYear,
+  toLocalDateKey,
+} from "./dates";
 
 export type ContributionLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -104,7 +109,6 @@ export function computeDayLevel(
     level = 1;
   }
 
-  // If all active habits on this date are boolean and all are completed, award level 4
   const hasQuantHabit = activeOnDay.some((h) => h.type !== "boolean");
   if (!hasQuantHabit && ratio >= 1) {
     level = 4;
@@ -115,6 +119,89 @@ export function computeDayLevel(
     completedCount,
     stretchCount,
     totalActive: activeOnDay.length,
+  };
+}
+
+/**
+ * Counts days completed strictly within a single calendar year (supports leap years).
+ */
+export function countCompletedDaysInYear(
+  year: number,
+  habits: Habit[],
+  logsByDate: HabitLogsByDate,
+  habitId?: string
+): { completedDays: number; daysInYear: number; totalUnits: number } {
+  const prefix = `${year}-`;
+  const targetHabits = habitId
+    ? habits.filter((h) => h.id === habitId)
+    : habits;
+  let completedDays = 0;
+  let totalUnits = 0;
+
+  for (const [dateKey, dayEntries] of Object.entries(logsByDate)) {
+    if (!dateKey.startsWith(prefix)) continue;
+    let dayDone = false;
+    for (const h of targetHabits) {
+      const log = dayEntries[h.id];
+      if (!log) continue;
+      if (habitId) totalUnits += log.value;
+      if (isHabitActiveOnDate(h, dateKey) && deriveHabitLogStatus(log).completed) {
+        dayDone = true;
+      }
+    }
+    if (dayDone) completedDays++;
+  }
+
+  return {
+    completedDays,
+    daysInYear: getDaysInYear(year),
+    totalUnits,
+  };
+}
+
+export function computeYearSummary(
+  year: number,
+  habits: Habit[],
+  logsByDate: HabitLogsByDate,
+  updatedAt: string = new Date().toISOString()
+): YearSummary {
+  const prefix = `${year}-`;
+  let totalCheckIns = 0;
+  let activeDays = 0;
+  let stretchHits = 0;
+  const habitDaysCompleted: Record<string, number> = {};
+  const habitTotalValues: Record<string, number> = {};
+
+  for (const [dateKey, dayEntries] of Object.entries(logsByDate)) {
+    if (!dateKey.startsWith(prefix)) continue;
+    const dayStats = computeDayLevel(dateKey, habits, logsByDate);
+    if (dayStats.completedCount > 0) {
+      activeDays++;
+      totalCheckIns += dayStats.completedCount;
+      stretchHits += dayStats.stretchCount;
+    }
+
+    for (const [hId, log] of Object.entries(dayEntries)) {
+      habitTotalValues[hId] = (habitTotalValues[hId] || 0) + log.value;
+      const habit = habits.find((h) => h.id === hId);
+      if (
+        habit &&
+        isHabitActiveOnDate(habit, dateKey) &&
+        deriveHabitLogStatus(log).completed
+      ) {
+        habitDaysCompleted[hId] = (habitDaysCompleted[hId] || 0) + 1;
+      }
+    }
+  }
+
+  return {
+    year,
+    totalCheckIns,
+    activeDays,
+    stretchHits,
+    habitDaysCompleted,
+    habitTotalValues,
+    updatedAt,
   };
 }
 
@@ -181,6 +268,7 @@ export interface MonthlyRecap {
   monthLabel: string;
   monthKey: string; // YYYY-MM
   activeDays: number;
+  elapsedDays: number;
   daysInMonth: number;
   consistencyPct: number;
   totalHabitCheckIns: number;
@@ -193,7 +281,8 @@ export function computeMonthlyRecap(
   monthIndex: number, // 0..11
   habits: Habit[],
   logsByDate: HabitLogsByDate,
-  tasks: PlannerTask[]
+  tasks: PlannerTask[],
+  todayKey: string = toLocalDateKey(new Date())
 ): MonthlyRecap {
   const monthDate = new Date(year, monthIndex, 1);
   const monthLabel = monthDate.toLocaleDateString("en-US", {
@@ -202,6 +291,14 @@ export function computeMonthlyRecap(
   });
   const monthKey = `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+
+  const todayMonthKey = todayKey.slice(0, 7);
+  let elapsedDays = daysInMonth;
+  if (monthKey === todayMonthKey) {
+    elapsedDays = Math.min(daysInMonth, Math.max(1, Number(todayKey.slice(8, 10))));
+  } else if (monthKey > todayMonthKey) {
+    elapsedDays = 0;
+  }
 
   let activeDays = 0;
   let totalHabitCheckIns = 0;
@@ -227,12 +324,15 @@ export function computeMonthlyRecap(
   }).length;
 
   const consistencyPct =
-    daysInMonth > 0 ? Math.round((activeDays / daysInMonth) * 100) : 0;
+    elapsedDays > 0
+      ? Math.min(100, Math.round((activeDays / elapsedDays) * 100))
+      : 0;
 
   return {
     monthLabel,
     monthKey,
     activeDays,
+    elapsedDays,
     daysInMonth,
     consistencyPct,
     totalHabitCheckIns,

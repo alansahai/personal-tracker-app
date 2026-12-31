@@ -6,6 +6,11 @@ export type HeatmapThemeId = "github-green" | "ocean-blue" | "amber-fire";
 
 export type ColorMode = "dark" | "light" | "system";
 
+export interface YearGoalMeta {
+  motto: string;
+  focusLabel: string;
+}
+
 export interface UserProfile {
   schemaVersion: number;
   displayName: string;
@@ -14,8 +19,19 @@ export interface UserProfile {
   heatmapTheme: HeatmapThemeId;
   colorMode: ColorMode;
   targetYear: number;
+  yearSettings?: Record<string, YearGoalMeta>;
   createdAt: string;
   lastMigratedAt?: string;
+}
+
+export interface YearSummary {
+  year: number;
+  totalCheckIns: number;
+  activeDays: number;
+  stretchHits: number;
+  habitDaysCompleted: Record<string, number>;
+  habitTotalValues: Record<string, number>;
+  updatedAt: string;
 }
 
 export interface Habit {

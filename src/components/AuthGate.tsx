@@ -80,10 +80,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           </div>
           <div>
             <h1 className="text-lg font-bold tracking-tight">
-              Alan S · 2027 Tracker
+              Alan S · Personal Tracker
             </h1>
             <p className="text-xs text-[var(--text-secondary)]">
-              GitHub-style 365-day habit &amp; deadline portfolio
+              GitHub-style multi-year habit &amp; deadline portfolio
             </p>
           </div>
         </div>

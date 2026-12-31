@@ -6,6 +6,8 @@ import {
   LegacyDayLog,
   PlannerTask,
   UserProfile,
+  YearGoalMeta,
+  YearSummary,
 } from "@/types/tracker";
 import { isValidDateKey, toLocalDateKey } from "@/lib/dates";
 
@@ -23,6 +25,21 @@ export const heatmapThemeSchema = z.enum([
 export const colorModeSchema = z.enum(["dark", "light", "system"]);
 export const prioritySchema = z.enum(["high", "medium", "low"]);
 
+export const yearGoalMetaSchema = z.object({
+  motto: z.string().max(300).default(""),
+  focusLabel: z.string().max(60).default(""),
+});
+
+export const yearSummarySchema = z.object({
+  year: z.number().int().min(2020).max(2100),
+  totalCheckIns: z.number().int().min(0),
+  activeDays: z.number().int().min(0).max(366),
+  stretchHits: z.number().int().min(0),
+  habitDaysCompleted: z.record(z.string(), z.number().int().min(0)).default({}),
+  habitTotalValues: z.record(z.string(), z.number().min(0)).default({}),
+  updatedAt: z.string().min(10).max(64),
+});
+
 export const userProfileSchema = z.object({
   schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(1),
   displayName: z.string().trim().min(1).max(80),
@@ -30,7 +47,13 @@ export const userProfileSchema = z.object({
   motto: z.string().max(300).default(""),
   heatmapTheme: heatmapThemeSchema.default("github-green"),
   colorMode: colorModeSchema.default("dark"),
-  targetYear: z.number().int().min(2020).max(2100).default(2027),
+  targetYear: z
+    .number()
+    .int()
+    .min(2020)
+    .max(2100)
+    .default(new Date().getFullYear()),
+  yearSettings: z.record(z.string(), yearGoalMetaSchema).optional(),
   createdAt: z.string().min(10).max(64),
   lastMigratedAt: z.string().min(10).max(64).optional(),
 });
@@ -138,6 +161,23 @@ export function normalizeProfile(
   raw: Record<string, unknown>,
   defaults: UserProfile
 ): UserProfile {
+  const yearSettings: Record<string, YearGoalMeta> = {};
+  if (
+    raw.yearSettings &&
+    typeof raw.yearSettings === "object" &&
+    !Array.isArray(raw.yearSettings)
+  ) {
+    for (const [yKey, val] of Object.entries(
+      raw.yearSettings as Record<string, unknown>
+    )) {
+      if (!/^\d{4}$/.test(yKey)) continue;
+      const parsed = yearGoalMetaSchema.safeParse(val);
+      if (parsed.success) {
+        yearSettings[yKey] = parsed.data;
+      }
+    }
+  }
+
   return {
     schemaVersion:
       typeof raw.schemaVersion === "number" ? raw.schemaVersion : 1,
@@ -162,12 +202,22 @@ export function normalizeProfile(
       raw.targetYear <= 2100
         ? Math.trunc(raw.targetYear)
         : defaults.targetYear,
+    yearSettings,
     createdAt:
       typeof raw.createdAt === "string" ? raw.createdAt : defaults.createdAt,
     ...(typeof raw.lastMigratedAt === "string"
       ? { lastMigratedAt: raw.lastMigratedAt }
       : {}),
   };
+}
+
+export function normalizeYearSummary(
+  id: string,
+  raw: Record<string, unknown>
+): YearSummary | null {
+  const yearNum = typeof raw.year === "number" ? raw.year : Number(id);
+  const parsed = yearSummarySchema.safeParse({ ...raw, year: yearNum });
+  return parsed.success ? parsed.data : null;
 }
 
 export function normalizeHabit(
