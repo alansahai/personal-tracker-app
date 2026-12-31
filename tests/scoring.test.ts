@@ -4,6 +4,8 @@ import {
   computeDayLevel,
   computeMonthlyRecap,
   computeStreaks,
+  computeYearSummary,
+  countCompletedDaysInYear,
   deriveHabitLogStatus,
   HabitLogsByDate,
   isHabitActiveOnDate,
@@ -161,10 +163,43 @@ describe("scoring, target snapshots, and active date windows", () => {
       },
     ];
 
-    const jan = computeMonthlyRecap(2027, 0, [h], {}, tasks);
-    const feb = computeMonthlyRecap(2027, 1, [h], {}, tasks);
+    const jan = computeMonthlyRecap(2027, 0, [h], {}, tasks, "2027-03-01");
+    const feb = computeMonthlyRecap(2027, 1, [h], {}, tasks, "2027-03-01");
 
     expect(jan.tasksCompleted).toBe(0);
     expect(feb.tasksCompleted).toBe(1);
+  });
+
+  it("computes elapsed-day consistency for in-progress month and scopes year counts", () => {
+    const h = makeHabit({ id: "h1", startDate: "2027-01-01" });
+    const logs: HabitLogsByDate = {
+      "2027-01-01": { h1: makeLog({ date: "2027-01-01", value: 4 }) },
+      "2027-01-02": { h1: makeLog({ date: "2027-01-02", value: 12 }) },
+      "2028-02-29": { h1: makeLog({ date: "2028-02-29", value: 6 }) },
+    };
+
+    // On Jan 2, 2 of 2 elapsed days active = 100% (not 2/31 = 6%)
+    const janInProgress = computeMonthlyRecap(
+      2027,
+      0,
+      [h],
+      logs,
+      [],
+      "2027-01-02"
+    );
+    expect(janInProgress.elapsedDays).toBe(2);
+    expect(janInProgress.consistencyPct).toBe(100);
+
+    // Leap year 2028 counts only 2028 logs out of 366 days
+    expect(countCompletedDaysInYear(2028, [h], logs, "h1")).toEqual({
+      completedDays: 1,
+      daysInYear: 366,
+      totalUnits: 6,
+    });
+
+    const summary2027 = computeYearSummary(2027, [h], logs);
+    expect(summary2027.activeDays).toBe(2);
+    expect(summary2027.stretchHits).toBe(1);
+    expect(summary2027.habitTotalValues.h1).toBe(16);
   });
 });

@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   addCalendarDays,
+  deriveAvailableYears,
   diffCalendarDays,
+  getDaysInYear,
   getDeadlineStatus,
   getYearCalendarWeeks,
+  isLeapYear,
   isValidDateKey,
   toDateKeyInTimeZone,
 } from "@/lib/dates";
@@ -35,11 +38,25 @@ describe("dates utilities & midnight IST handling", () => {
     );
   });
 
-  it("validates leap-year vs non-leap-year dates", () => {
+  it("validates leap-year vs non-leap-year dates and year day counts", () => {
+    expect(isLeapYear(2028)).toBe(true);
+    expect(isLeapYear(2027)).toBe(false);
+    expect(getDaysInYear(2028)).toBe(366);
+    expect(getDaysInYear(2027)).toBe(365);
     expect(isValidDateKey("2028-02-29")).toBe(true);
     expect(isValidDateKey("2027-02-29")).toBe(false);
     expect(isValidDateKey("2027-02-30")).toBe(false);
     expect(isValidDateKey("2027-13-01")).toBe(false);
+  });
+
+  it("derives available years dynamically from current year and data without hardcoding", () => {
+    const years = deriveAvailableYears({
+      currentYear: 2029,
+      targetYear: 2030,
+      dateKeys: ["2026-12-31", "2028-02-29"],
+      summaryYears: [2027],
+    });
+    expect(years).toEqual([2026, 2027, 2028, 2029, 2030]);
   });
 
   it("generates exact 365 days in 2027 and 366 days in leap year 2028", () => {

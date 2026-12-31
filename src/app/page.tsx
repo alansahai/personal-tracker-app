@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { AuthGate } from "@/components/AuthGate";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotificationBar } from "@/components/NotificationBar";
 import { DashboardView } from "@/components/DashboardView";
 import { HabitTrackerView } from "@/components/HabitTrackerView";
@@ -29,11 +30,10 @@ const NAV_ITEMS: { id: TabId; label: string; Icon: React.ElementType }[] = [
 
 function AppShell() {
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
-  const { dataError, clearDataError } = useTracker();
+  const { dataLoading, dataError, clearDataError, selectedYear } = useTracker();
 
   return (
     <div className="flex min-h-dvh flex-col bg-[var(--bg-canvas)] pb-20 sm:pb-8">
-      {/* Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
           <button
@@ -46,7 +46,7 @@ function AppShell() {
             </span>
             <div>
               <span className="block text-sm font-bold tracking-tight">
-                Alan 2027
+                Alan · {selectedYear}
               </span>
               <span className="block text-[10px] text-[var(--text-secondary)]">
                 Productivity Portfolio
@@ -54,7 +54,6 @@ function AppShell() {
             </div>
           </button>
 
-          {/* Desktop Navigation */}
           <nav
             aria-label="Primary"
             className="hidden items-center gap-1 sm:flex"
@@ -83,12 +82,11 @@ function AppShell() {
         </div>
       </header>
 
-      {/* Database Error Banner (if Firestore fails) */}
       {dataError && (
         <div className="border-b border-rose-500/30 bg-rose-500/10">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 text-xs text-rose-300">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 text-xs text-rose-600 dark:text-rose-300">
             <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
               <span>{dataError}</span>
             </div>
             <button
@@ -103,20 +101,26 @@ function AppShell() {
         </div>
       )}
 
-      {/* Persistent In-App Deadline Notification Bar */}
       <NotificationBar onGoToTasks={() => setActiveTab("tasks")} />
 
-      {/* Main Content */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5">
-        {activeTab === "dashboard" && (
-          <DashboardView onNavigate={setActiveTab} />
+        {dataLoading ? (
+          <div className="space-y-4">
+            <div className="h-28 animate-pulse rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+            <div className="h-48 animate-pulse rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />
+          </div>
+        ) : (
+          <ErrorBoundary label={NAV_ITEMS.find((n) => n.id === activeTab)?.label}>
+            {activeTab === "dashboard" && (
+              <DashboardView onNavigate={setActiveTab} />
+            )}
+            {activeTab === "habits" && <HabitTrackerView />}
+            {activeTab === "tasks" && <TaskPlannerView />}
+            {activeTab === "settings" && <SettingsView />}
+          </ErrorBoundary>
         )}
-        {activeTab === "habits" && <HabitTrackerView />}
-        {activeTab === "tasks" && <TaskPlannerView />}
-        {activeTab === "settings" && <SettingsView />}
       </main>
 
-      {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[var(--border-default)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
