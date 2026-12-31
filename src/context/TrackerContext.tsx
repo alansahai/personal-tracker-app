@@ -290,6 +290,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = async () => {
     setAuthError(null);
+    if (typeof window === "undefined" || typeof window.open !== "function") {
+      await signInWithRedirect(auth, googleProvider);
+      return;
+    }
     try {
       const res = await signInWithPopup(auth, googleProvider);
       if ((res.user.email || "").trim().toLowerCase() !== ALLOWED_EMAIL) {
@@ -303,9 +307,12 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         typeof err === "object" && err !== null && "code" in err
           ? String((err as { code: unknown }).code)
           : "";
+      const isWindowOpenError =
+        err instanceof TypeError && err.message.toLowerCase().includes("open");
       if (
         code === "auth/popup-blocked" ||
-        code === "auth/cancelled-popup-request"
+        code === "auth/cancelled-popup-request" ||
+        isWindowOpenError
       ) {
         await signInWithRedirect(auth, googleProvider);
         return;
