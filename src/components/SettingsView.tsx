@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
 import { HEATMAP_THEMES } from "@/lib/themes";
 import { ColorMode, HeatmapThemeId } from "@/types/tracker";
@@ -13,6 +13,12 @@ export function SettingsView() {
   const [handle, setHandle] = useState(profile.handle);
   const [motto, setMotto] = useState(profile.motto);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setDisplayName(profile.displayName);
+    setHandle(profile.handle);
+    setMotto(profile.motto);
+  }, [profile.displayName, profile.handle, profile.motto]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();

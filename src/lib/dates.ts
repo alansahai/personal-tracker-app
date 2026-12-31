@@ -11,7 +11,12 @@ export function toLocalDateKey(date: Date = new Date()): string {
 }
 
 export function parseLocalDateKey(key: string): Date {
-  const [y, m, d] = key.split("-").map(Number);
+  const safe = (key || "").split("T")[0];
+  const parts = safe.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    return new Date();
+  }
+  const [y, m, d] = parts;
   return new Date(y, (m || 1) - 1, d || 1);
 }
 

@@ -5,6 +5,33 @@ import { useTracker } from "@/context/TrackerContext";
 import { ALLOWED_EMAIL } from "@/lib/firebase";
 import { Flame, Lock, Mail, ShieldCheck, Sparkles } from "lucide-react";
 
+function formatAuthError(err: unknown): string {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code: unknown }).code)
+      : "";
+  switch (code) {
+    case "auth/popup-blocked":
+      return "Popup was blocked by your browser. Redirecting to Google Sign-In...";
+    case "auth/popup-closed-by-user":
+      return "Google sign-in popup was closed before completing.";
+    case "auth/unauthorized-domain":
+      return "This domain is not authorized in Firebase Authentication → Settings → Authorized domains.";
+    case "auth/operation-not-allowed":
+      return "This sign-in method is not enabled in Firebase Console → Authentication → Sign-in method.";
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "Invalid email or password. If this is your first time using email login, click 'Set password' below.";
+    case "auth/email-already-in-use":
+      return "An account already exists for this email. Switch to 'Sign in' instead.";
+    default:
+      return err instanceof Error
+        ? err.message.replace("Firebase: ", "")
+        : "Authentication failed.";
+  }
+}
+
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const {
     user,
@@ -19,7 +46,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [email, setEmail] = useState(ALLOWED_EMAIL);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [emailLoading, setEmailLoading] = useState(false);
 
   if (authLoading) {
     return (
@@ -47,11 +75,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }
 
   const displayError = error || authError;
+  const isBusy = googleLoading || emailLoading;
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setSubmitting(true);
+    setEmailLoading(true);
     try {
       if (mode === "signin") {
         await signInWithEmail(email, password);
@@ -59,25 +88,21 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         await signUpWithEmail(email, password);
       }
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Authentication failed.";
-      setError(msg.replace("Firebase: ", ""));
+      setError(formatAuthError(err));
     } finally {
-      setSubmitting(false);
+      setEmailLoading(false);
     }
   };
 
   const handleGoogle = async () => {
     setError(null);
-    setSubmitting(true);
+    setGoogleLoading(true);
     try {
       await signInWithGoogle();
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Google sign-in failed.";
-      setError(msg.replace("Firebase: ", ""));
+      setError(formatAuthError(err));
     } finally {
-      setSubmitting(false);
+      setGoogleLoading(false);
     }
   };
 
@@ -109,11 +134,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={handleGoogle}
-          disabled={submitting}
+          disabled={isBusy}
           className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5 text-sm font-medium transition hover:border-emerald-500/50 hover:bg-[var(--bg-canvas)] disabled:opacity-60"
         >
           <Sparkles className="h-4 w-4 text-emerald-400" />
-          Continue with Google
+          {googleLoading ? "Connecting to Google..." : "Continue with Google"}
         </button>
 
         <div className="my-5 flex items-center gap-3 text-xs text-[var(--text-secondary)]">
@@ -178,11 +203,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={isBusy}
             className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-60"
           >
-            {submitting
-              ? "Connecting..."
+            {emailLoading
+              ? "Signing in..."
               : mode === "signin"
               ? "Sign In"
               : "Create Owner Account"}
@@ -190,7 +215,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         </form>
 
         <p className="mt-4 text-center text-xs text-[var(--text-secondary)]">
-          {mode === "signin" ? "First time setting up password?" : "Already registered?"}{" "}
+          {mode === "signin"
+            ? "First time setting up password?"
+            : "Already registered?"}{" "}
           <button
             type="button"
             onClick={() => {

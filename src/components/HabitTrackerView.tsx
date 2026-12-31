@@ -156,7 +156,9 @@ export function HabitTrackerView() {
             type="date"
             aria-label="Log date"
             value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
+            onChange={(e) =>
+              setSelectedDate(e.target.value || toLocalDateKey(new Date()))
+            }
             className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-xs outline-none focus:border-emerald-500"
           />
           <button

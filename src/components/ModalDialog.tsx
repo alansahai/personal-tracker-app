@@ -28,6 +28,9 @@ export function ModalDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    // Set closedby via DOM attribute to avoid React unknown-prop warnings
+    dialog.setAttribute("closedby", "any");
+
     if (open && !dialog.open) {
       dialog.showModal();
     } else if (!open && dialog.open) {
@@ -77,7 +80,6 @@ export function ModalDialog({
         e.preventDefault();
         onClose();
       }}
-      {...({ closedby: "any" } as Record<string, string>)}
       className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} rounded-xl p-0 shadow-2xl`}
     >
       <div className="flex items-center justify-between border-b border-[var(--border-default)] px-5 py-4">
