@@ -11,6 +11,7 @@ import {
 import { toLocalDateKey } from "@/lib/dates";
 import { Habit, HabitSchedule, HabitType } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { startFocusSession } from "./FocusTimerBanner";
 import {
   Archive,
   ArchiveRestore,
@@ -22,6 +23,7 @@ import {
   Plus,
   ShieldAlert,
   Sparkles,
+  Timer,
   Trophy,
 } from "lucide-react";
 
@@ -369,24 +371,44 @@ export function HabitTrackerView() {
                       {metMin ? "Logged" : "Mark Done"}
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => openLogModal(habit)}
-                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                        metStretch
-                          ? "bg-emerald-700 text-white"
-                          : metMin
-                          ? "bg-emerald-600 text-white"
-                          : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
-                      }`}
-                    >
-                      {metStretch ? (
-                        <Sparkles className="h-3.5 w-3.5" />
-                      ) : (
-                        <Plus className="h-3.5 w-3.5" />
+                    <div className="flex items-center gap-1.5">
+                      {habit.type === "duration" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startFocusSession({
+                              targetType: "habit",
+                              targetId: habit.id,
+                              targetTitle: habit.title,
+                              targetDateKey: selectedDate,
+                              minutes: habit.minTarget,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
+                        >
+                          <Timer className="h-3.5 w-3.5" />
+                          Focus
+                        </button>
                       )}
-                      {entry ? "Update Log" : "Log Progress"}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => openLogModal(habit)}
+                        className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                          metStretch
+                            ? "bg-emerald-700 text-white"
+                            : metMin
+                            ? "bg-emerald-600 text-white"
+                            : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
+                        }`}
+                      >
+                        {metStretch ? (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        {entry ? "Update Log" : "Log Progress"}
+                      </button>
+                    </div>
                   )}
                 </div>
               </article>

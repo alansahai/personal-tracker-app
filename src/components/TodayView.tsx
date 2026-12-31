@@ -15,6 +15,7 @@ import {
 } from "@/lib/scoring";
 import { Habit, MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { startFocusSession } from "./FocusTimerBanner";
 import {
   AlarmClock,
   ArrowRight,
@@ -26,6 +27,7 @@ import {
   Plus,
   Sparkles,
   SunMedium,
+  Timer,
 } from "lucide-react";
 
 export function TodayView({
@@ -302,6 +304,25 @@ export function TodayView({
                     </button>
                   ) : (
                     <div className="flex items-center gap-1.5">
+                      {habit.type === "duration" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startFocusSession({
+                              targetType: "habit",
+                              targetId: habit.id,
+                              targetTitle: habit.title,
+                              targetDateKey: todayKey,
+                              minutes: habit.minTarget,
+                            })
+                          }
+                          aria-label={`Start focus timer for ${habit.title}`}
+                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
+                        >
+                          <Timer className="h-3.5 w-3.5" />
+                          Focus
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -379,6 +400,22 @@ export function TodayView({
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startFocusSession({
+                        targetType: "task",
+                        targetId: task.id,
+                        targetTitle: task.title,
+                        targetDateKey: todayKey,
+                        minutes: 25,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2 py-1 text-[11px] text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
+                  >
+                    <Timer className="h-3 w-3" />
+                    25m
+                  </button>
                   <button
                     type="button"
                     onClick={() =>

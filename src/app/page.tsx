@@ -10,6 +10,7 @@ import { HabitTrackerView } from "@/components/HabitTrackerView";
 import { TaskPlannerView } from "@/components/TaskPlannerView";
 import { SettingsView } from "@/components/SettingsView";
 import { UndoToast } from "@/components/UndoToast";
+import { FocusTimerBanner } from "@/components/FocusTimerBanner";
 import { useTracker } from "@/context/TrackerContext";
 import {
   AlertCircle,
@@ -154,6 +155,7 @@ function AppShell() {
       <NotificationBar onGoToTasks={() => setActiveTab("tasks")} />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5">
+        <FocusTimerBanner />
         {dataLoading ? (
           <div className="space-y-4">
             <div className="h-28 animate-pulse rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]" />

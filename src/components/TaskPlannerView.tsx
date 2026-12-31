@@ -15,6 +15,7 @@ import {
   TaskSubtask,
 } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { startFocusSession } from "./FocusTimerBanner";
 import {
   AlarmClock,
   CalendarClock,
@@ -23,6 +24,7 @@ import {
   Edit3,
   Plus,
   Repeat,
+  Timer,
   Trash2,
   X,
 } from "lucide-react";
@@ -382,6 +384,24 @@ export function TaskPlannerView() {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
+                  {!task.completed && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        startFocusSession({
+                          targetType: "task",
+                          targetId: task.id,
+                          targetTitle: task.title,
+                          targetDateKey: todayKey,
+                          minutes: 25,
+                        })
+                      }
+                      aria-label={`Focus 25m on ${task.title}`}
+                      className="rounded-lg p-1.5 text-[var(--tone-sky)] hover:bg-sky-500/10"
+                    >
+                      <Timer className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openEditTask(task)}
