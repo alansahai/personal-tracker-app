@@ -9,9 +9,17 @@
   --border-default: light-dark(#d0d7de, #30363d);
   --border-muted: light-dark(#e5e9f0, #21262d);
   --text-primary: light-dark(#1f2328, #e6edf3);
-  --text-secondary: light-dark(#656d76, #8b949e);
+  --text-secondary: light-dark(#57606a, #8b949e);
   --hm-empty: light-dark(#ebedf0, #161b22);
+  --hm-rest: light-dark(#ddf4ff, #132a46);
+  --hm-rest-border: light-dark(#0969da, #58a6ff);
   --accent-primary: light-dark(#1a7f37, #39d353);
+
+  /* Accessible semantic text tones for both Light and Dark themes */
+  --tone-green: light-dark(#116329, #3fb950);
+  --tone-amber: light-dark(#9a6700, #fbbf24);
+  --tone-rose: light-dark(#cf222e, #ff7b72);
+  --tone-sky: light-dark(#0969da, #58a6ff);
 
   accent-color: var(--accent-primary);
   scrollbar-color: light-dark(#afb8c1, #484f58) transparent;
@@ -27,6 +35,7 @@
 
 /* Fallback for browsers without light-dark() */
 @supports not (color: light-dark(white, black)) {
+  :root[data-theme="dark"],
   :root {
     --bg-canvas: #0d1117;
     --bg-surface: #161b22;
@@ -36,7 +45,31 @@
     --text-primary: #e6edf3;
     --text-secondary: #8b949e;
     --hm-empty: #161b22;
+    --hm-rest: #132a46;
+    --hm-rest-border: #58a6ff;
     --accent-primary: #39d353;
+    --tone-green: #3fb950;
+    --tone-amber: #fbbf24;
+    --tone-rose: #ff7b72;
+    --tone-sky: #58a6ff;
+  }
+
+  :root[data-theme="light"] {
+    --bg-canvas: #f6f8fa;
+    --bg-surface: #ffffff;
+    --bg-subtle: #eaeef2;
+    --border-default: #d0d7de;
+    --border-muted: #e5e9f0;
+    --text-primary: #1f2328;
+    --text-secondary: #57606a;
+    --hm-empty: #ebedf0;
+    --hm-rest: #ddf4ff;
+    --hm-rest-border: #0969da;
+    --accent-primary: #1a7f37;
+    --tone-green: #116329;
+    --tone-amber: #9a6700;
+    --tone-rose: #cf222e;
+    --tone-sky: #0969da;
   }
 }
 
@@ -69,7 +102,6 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle custom scrollbar for heatmap horizontal scroll on mobile */
 .heatmap-scroll {
   scrollbar-width: thin;
 }

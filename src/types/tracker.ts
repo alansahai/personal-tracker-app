@@ -1,6 +1,13 @@
 export const CURRENT_SCHEMA_VERSION = 2;
 
+export const MAX_REST_DAYS_PER_MONTH = 2;
+
 export type HabitType = "boolean" | "count" | "duration";
+
+export type HabitSchedule =
+  | { kind: "daily" }
+  | { kind: "weekdays"; days: number[] } // 0 = Sun .. 6 = Sat
+  | { kind: "weekly_count"; timesPerWeek: number }; // 1..7 per Mon-Sun week
 
 export type HeatmapThemeId = "github-green" | "ocean-blue" | "amber-fire";
 
@@ -44,6 +51,7 @@ export interface Habit {
   minTarget: number;
   stretchTarget: number;
   startDate: string; // YYYY-MM-DD local date
+  schedule?: HabitSchedule;
   pinned: boolean;
   archived: boolean;
   archivedAt: string | null; // YYYY-MM-DD local date or null
@@ -71,6 +79,12 @@ export interface HabitLog {
   updatedAt: string;
 }
 
+export interface RestDay {
+  date: string; // YYYY-MM-DD local date
+  reason: string;
+  createdAt: string;
+}
+
 /** Legacy V1 nested entry shape in users/{uid}/logs/{YYYY-MM-DD} */
 export interface LegacyHabitLogEntry {
   completed: boolean;
@@ -88,6 +102,19 @@ export interface LegacyDayLog {
 
 export type TaskPriority = "high" | "medium" | "low";
 
+export type TaskRecurrence =
+  | "none"
+  | "daily"
+  | "weekdays"
+  | "weekly"
+  | "monthly";
+
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
 export interface PlannerTask {
   id: string;
   schemaVersion: number;
@@ -96,6 +123,9 @@ export interface PlannerTask {
   priority: TaskPriority;
   tag: string;
   deadline: string; // YYYY-MM-DD or YYYY-MM-DDTHH:mm
+  recurrence?: TaskRecurrence;
+  snoozedUntil?: string | null; // YYYY-MM-DD local date or null
+  subtasks?: TaskSubtask[];
   completed: boolean;
   completedAt: string | null;
   completedDate: string | null; // YYYY-MM-DD local date

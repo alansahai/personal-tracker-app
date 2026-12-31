@@ -6,7 +6,7 @@ import { computeMonthlyRecap } from "@/lib/scoring";
 import { Award, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 
 export function MonthlyRecapCard({ year }: { year: number }) {
-  const { habits, logsByDate, tasks } = useTracker();
+  const { habits, logsByDate, restDaysByDate, tasks } = useTracker();
   const [monthIdx, setMonthIdx] = useState<number>(() => {
     const now = new Date();
     return year === now.getFullYear() ? now.getMonth() : 0;
@@ -17,7 +17,15 @@ export function MonthlyRecapCard({ year }: { year: number }) {
     setMonthIdx(year === now.getFullYear() ? now.getMonth() : 0);
   }, [year]);
 
-  const recap = computeMonthlyRecap(year, monthIdx, habits, logsByDate, tasks);
+  const recap = computeMonthlyRecap(
+    year,
+    monthIdx,
+    habits,
+    logsByDate,
+    tasks,
+    undefined,
+    restDaysByDate
+  );
 
   const prevMonth = () => setMonthIdx((m) => (m === 0 ? 11 : m - 1));
   const nextMonth = () => setMonthIdx((m) => (m === 11 ? 0 : m + 1));
@@ -58,7 +66,7 @@ export function MonthlyRecapCard({ year }: { year: number }) {
           <p className="text-[11px] text-[var(--text-secondary)]">
             Consistency
           </p>
-          <p className="mt-1 font-mono-num text-xl font-bold text-emerald-400">
+          <p className="mt-1 font-mono-num text-xl font-bold text-[var(--tone-green)]">
             {recap.consistencyPct}%
           </p>
           <p className="font-mono-num text-[11px] text-[var(--text-secondary)]">
@@ -80,10 +88,10 @@ export function MonthlyRecapCard({ year }: { year: number }) {
 
         <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
           <p className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)]">
-            <Sparkles className="h-3 w-3 text-amber-400" />
+            <Sparkles className="h-3 w-3 text-[var(--tone-amber)]" />
             Stretch Hits
           </p>
-          <p className="mt-1 font-mono-num text-xl font-bold text-amber-300">
+          <p className="mt-1 font-mono-num text-xl font-bold text-[var(--tone-amber)]">
             {recap.stretchHits}
           </p>
           <p className="text-[11px] text-[var(--text-secondary)]">
@@ -95,7 +103,7 @@ export function MonthlyRecapCard({ year }: { year: number }) {
           <p className="text-[11px] text-[var(--text-secondary)]">
             Tasks Shipped
           </p>
-          <p className="mt-1 font-mono-num text-xl font-bold text-sky-400">
+          <p className="mt-1 font-mono-num text-xl font-bold text-[var(--tone-sky)]">
             {recap.tasksCompleted}
           </p>
           <p className="text-[11px] text-[var(--text-secondary)]">

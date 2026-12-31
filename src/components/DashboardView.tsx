@@ -26,6 +26,7 @@ export function DashboardView({
     profile,
     habits,
     logsByDate,
+    restDaysByDate,
     tasks,
     selectedYear,
     setSelectedYear,
@@ -36,8 +37,15 @@ export function DashboardView({
   const focusLabel = yearMeta?.focusLabel || `${selectedYear} Focus`;
 
   const overallStreaks = useMemo(
-    () => computeStreaks(habits, logsByDate),
-    [habits, logsByDate]
+    () =>
+      computeStreaks(
+        habits,
+        logsByDate,
+        undefined,
+        undefined,
+        restDaysByDate
+      ),
+    [habits, logsByDate, restDaysByDate]
   );
 
   const activeHabits = useMemo(
@@ -95,14 +103,14 @@ export function DashboardView({
 
           <div className="grid grid-cols-3 gap-2.5 sm:shrink-0">
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
-              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-emerald-400">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-[var(--tone-green)]">
                 <Flame className="h-4 w-4" />
                 {overallStreaks.current}d
               </p>
               <p className="text-[10px] text-[var(--text-secondary)]">Streak</p>
             </div>
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
-              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-amber-300">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-[var(--tone-amber)]">
                 <Trophy className="h-4 w-4" />
                 {overallStreaks.longest}d
               </p>
@@ -110,7 +118,7 @@ export function DashboardView({
             </div>
             <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
               <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold">
-                <Target className="h-4 w-4 text-sky-400" />
+                <Target className="h-4 w-4 text-[var(--tone-sky)]" />
                 {activeHabits.length}
               </p>
               <p className="text-[10px] text-[var(--text-secondary)]">Habits</p>
@@ -242,11 +250,11 @@ export function DashboardView({
                   <span
                     className={`shrink-0 font-mono-num font-semibold ${
                       status.urgency === "overdue"
-                        ? "text-rose-400"
+                        ? "text-[var(--tone-rose)]"
                         : status.urgency === "today"
-                        ? "text-amber-300"
+                        ? "text-[var(--tone-amber)]"
                         : status.urgency === "soon"
-                        ? "text-sky-400"
+                        ? "text-[var(--tone-sky)]"
                         : "text-[var(--text-secondary)]"
                     }`}
                   >

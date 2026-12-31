@@ -5,6 +5,7 @@ import {
   diffCalendarDays,
   getDaysInYear,
   getDeadlineStatus,
+  getNextRecurringDeadline,
   getYearCalendarWeeks,
   isLeapYear,
   isValidDateKey,
@@ -91,5 +92,18 @@ describe("dates utilities & midnight IST handling", () => {
       urgency: "soon",
       daysDiff: 1,
     });
+  });
+
+  it("computes next recurring deadlines cleanly including weekdays and month-end clamping", () => {
+    // 2027-01-01 is Friday -> next weekday is Monday 2027-01-04
+    expect(getNextRecurringDeadline("2027-01-01", "weekdays")).toBe(
+      "2027-01-04"
+    );
+    expect(getNextRecurringDeadline("2027-01-31T09:00", "monthly")).toBe(
+      "2027-02-28T09:00"
+    );
+    expect(getNextRecurringDeadline("2027-01-10", "weekly")).toBe(
+      "2027-01-17"
+    );
   });
 });

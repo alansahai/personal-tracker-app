@@ -3,8 +3,12 @@ import {
   CURRENT_SCHEMA_VERSION,
   Habit,
   HabitLog,
+  HabitSchedule,
   LegacyDayLog,
   PlannerTask,
+  RestDay,
+  TaskRecurrence,
+  TaskSubtask,
   UserProfile,
   YearGoalMeta,
   YearSummary,
@@ -24,6 +28,37 @@ export const heatmapThemeSchema = z.enum([
 ]);
 export const colorModeSchema = z.enum(["dark", "light", "system"]);
 export const prioritySchema = z.enum(["high", "medium", "low"]);
+export const recurrenceSchema = z.enum([
+  "none",
+  "daily",
+  "weekdays",
+  "weekly",
+  "monthly",
+]);
+
+export const habitScheduleSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("daily") }),
+  z.object({
+    kind: z.literal("weekdays"),
+    days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  }),
+  z.object({
+    kind: z.literal("weekly_count"),
+    timesPerWeek: z.number().int().min(1).max(7),
+  }),
+]);
+
+export const taskSubtaskSchema = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().trim().min(1).max(160),
+  done: z.boolean(),
+});
+
+export const restDaySchema = z.object({
+  date: dateKeySchema,
+  reason: z.string().max(200).default(""),
+  createdAt: z.string().min(10).max(64),
+});
 
 export const yearGoalMetaSchema = z.object({
   motto: z.string().max(300).default(""),
@@ -69,6 +104,7 @@ export const habitSchema = z
     minTarget: z.number().min(1).max(100000),
     stretchTarget: z.number().min(1).max(100000),
     startDate: dateKeySchema,
+    schedule: habitScheduleSchema.optional(),
     pinned: z.boolean().default(false),
     archived: z.boolean().default(false),
     archivedAt: dateKeySchema.nullable().default(null),
@@ -112,6 +148,9 @@ export const plannerTaskSchema = z.object({
   deadline: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "Invalid deadline format"),
+  recurrence: recurrenceSchema.optional(),
+  snoozedUntil: dateKeySchema.nullable().optional(),
+  subtasks: z.array(taskSubtaskSchema).max(20).optional(),
   completed: z.boolean().default(false),
   completedAt: z.string().min(10).max(64).nullable().default(null),
   completedDate: dateKeySchema.nullable().default(null),
@@ -220,6 +259,15 @@ export function normalizeYearSummary(
   return parsed.success ? parsed.data : null;
 }
 
+export function normalizeRestDay(
+  id: string,
+  raw: Record<string, unknown>
+): RestDay | null {
+  const date = typeof raw.date === "string" ? raw.date : id;
+  const parsed = restDaySchema.safeParse({ ...raw, date });
+  return parsed.success ? parsed.data : null;
+}
+
 export function normalizeHabit(
   id: string,
   raw: Record<string, unknown>,
@@ -251,6 +299,11 @@ export function normalizeHabit(
       ? isoToLocalDateKey(updatedAt, fallbackTodayKey)
       : null;
 
+  const scheduleParsed = habitScheduleSchema.safeParse(raw.schedule);
+  const schedule: HabitSchedule = scheduleParsed.success
+    ? scheduleParsed.data
+    : { kind: "daily" };
+
   return {
     id,
     schemaVersion:
@@ -268,6 +321,7 @@ export function normalizeHabit(
     minTarget,
     stretchTarget,
     startDate,
+    schedule,
     pinned: Boolean(raw.pinned),
     archived,
     archivedAt,
@@ -332,6 +386,23 @@ export function normalizeTask(
       ? isoToLocalDateKey(completedAt, fallbackTodayKey)
       : null;
 
+  const recurrenceParsed = recurrenceSchema.safeParse(raw.recurrence);
+  const recurrence: TaskRecurrence = recurrenceParsed.success
+    ? recurrenceParsed.data
+    : "none";
+
+  const snoozedUntil =
+    typeof raw.snoozedUntil === "string" && isValidDateKey(raw.snoozedUntil)
+      ? raw.snoozedUntil
+      : null;
+
+  const subtasks: TaskSubtask[] = Array.isArray(raw.subtasks)
+    ? raw.subtasks
+        .map((st) => taskSubtaskSchema.safeParse(st))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+    : [];
+
   return {
     id,
     schemaVersion:
@@ -353,6 +424,9 @@ export function normalizeTask(
       /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(raw.deadline)
         ? raw.deadline
         : fallbackTodayKey,
+    recurrence,
+    snoozedUntil,
+    subtasks,
     completed,
     completedAt,
     completedDate,

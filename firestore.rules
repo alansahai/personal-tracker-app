@@ -55,6 +55,13 @@ service cloud.firestore {
         && isIsoString(d.updatedAt);
     }
 
+    function isValidHabitSchedule(s) {
+      return s is map
+        && s.kind in ['daily', 'weekdays', 'weekly_count']
+        && (s.kind != 'weekdays' || (s.days is list && s.days.size() >= 1 && s.days.size() <= 7))
+        && (s.kind != 'weekly_count' || (s.timesPerWeek is int && s.timesPerWeek >= 1 && s.timesPerWeek <= 7));
+    }
+
     function isValidHabit(d) {
       return d.title is string
         && d.title.size() >= 1
@@ -75,6 +82,7 @@ service cloud.firestore {
         && d.archived is bool
         && isIsoString(d.createdAt)
         && isIsoString(d.updatedAt)
+        && (!('schedule' in d) || isValidHabitSchedule(d.schedule))
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2))
         && (!('startDate' in d) || isDateKey(d.startDate))
         && (!('archivedAt' in d) || d.archivedAt == null || isDateKey(d.archivedAt));
@@ -102,6 +110,14 @@ service cloud.firestore {
         && isIsoString(d.updatedAt);
     }
 
+    function isValidRestDay(dateId, d) {
+      return isDateKey(dateId)
+        && d.date == dateId
+        && d.reason is string
+        && d.reason.size() <= 200
+        && isIsoString(d.createdAt);
+    }
+
     function isValidTask(d) {
       return d.title is string
         && d.title.size() >= 1
@@ -117,6 +133,9 @@ service cloud.firestore {
         && d.completed is bool
         && (d.completedAt == null || isIsoString(d.completedAt))
         && isIsoString(d.createdAt)
+        && (!('recurrence' in d) || d.recurrence in ['none', 'daily', 'weekdays', 'weekly', 'monthly'])
+        && (!('snoozedUntil' in d) || d.snoozedUntil == null || isDateKey(d.snoozedUntil))
+        && (!('subtasks' in d) || (d.subtasks is list && d.subtasks.size() <= 20))
         && (!('completedDate' in d) || d.completedDate == null || isDateKey(d.completedDate))
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
     }
@@ -137,6 +156,12 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidHabitLog(logId, request.resource.data);
         allow delete: if false;
+      }
+
+      match /restDays/{dateId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidRestDay(dateId, request.resource.data);
+        allow delete: if isOwner(userId);
       }
 
       match /yearSummaries/{yearId} {

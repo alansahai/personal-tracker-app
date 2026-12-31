@@ -3,7 +3,10 @@
 import React, { useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
 import { toLocalDateKey } from "@/lib/dates";
-import { deriveHabitLogStatus, isHabitActiveOnDate } from "@/lib/scoring";
+import {
+  deriveHabitLogStatus,
+  isHabitDueOnDate,
+} from "@/lib/scoring";
 import { Habit } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
 import { Check, Flame, Plus, Sparkles, Zap } from "lucide-react";
@@ -19,7 +22,7 @@ export function QuickLogBar() {
   const todayEntries = logsByDate[todayKey] || {};
 
   const activeHabits = habits.filter(
-    (h) => !h.archived && isHabitActiveOnDate(h, todayKey)
+    (h) => !h.archived && isHabitDueOnDate(h, todayKey, logsByDate)
   );
 
   const [loggingHabit, setLoggingHabit] = useState<Habit | null>(null);

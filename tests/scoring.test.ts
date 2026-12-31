@@ -9,6 +9,7 @@ import {
   deriveHabitLogStatus,
   HabitLogsByDate,
   isHabitActiveOnDate,
+  isHabitDueOnDate,
 } from "@/lib/scoring";
 
 function makeHabit(overrides: Partial<Habit>): Habit {
@@ -201,5 +202,44 @@ describe("scoring, target snapshots, and active date windows", () => {
     expect(summary2027.activeDays).toBe(2);
     expect(summary2027.stretchHits).toBe(1);
     expect(summary2027.habitTotalValues.h1).toBe(16);
+  });
+
+  it("handles weekday schedules, N-times-per-week schedules, and rest days without breaking streaks", () => {
+    // Mon-Fri habit (days 1..5): Sat/Sun (Jan 2, Jan 3 2027) should not break streak
+    const weekdayHabit = makeHabit({
+      id: "wd",
+      startDate: "2027-01-01",
+      schedule: { kind: "weekdays", days: [1, 2, 3, 4, 5] },
+    });
+    const wdLogs: HabitLogsByDate = {
+      "2027-01-01": { wd: makeLog({ date: "2027-01-01", habitId: "wd", value: 3 }) },
+      "2027-01-04": { wd: makeLog({ date: "2027-01-04", habitId: "wd", value: 3 }) },
+    };
+    expect(isHabitDueOnDate(weekdayHabit, "2027-01-02", wdLogs)).toBe(false); // Sat
+    expect(
+      computeStreaks([weekdayHabit], wdLogs, "wd", "2027-01-04").current
+    ).toBe(2);
+
+    // Daily habit with rest day on Jan 2 preserves streak across Jan 1 -> Jan 3
+    const dailyHabit = makeHabit({ id: "d1", startDate: "2027-01-01" });
+    const dLogs: HabitLogsByDate = {
+      "2027-01-01": { d1: makeLog({ date: "2027-01-01", habitId: "d1", value: 3 }) },
+      "2027-01-03": { d1: makeLog({ date: "2027-01-03", habitId: "d1", value: 3 }) },
+    };
+    const streaksWithRest = computeStreaks(
+      [dailyHabit],
+      dLogs,
+      "d1",
+      "2027-01-03",
+      {
+        "2027-01-02": {
+          date: "2027-01-02",
+          reason: "Recovery",
+          createdAt: "2027-01-02T00:00:00.000Z",
+        },
+      }
+    );
+    expect(streaksWithRest.current).toBe(2);
+    expect(streaksWithRest.longest).toBe(2);
   });
 });

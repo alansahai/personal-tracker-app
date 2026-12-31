@@ -83,6 +83,61 @@ export function addCalendarDays(key: string, deltaDays: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
+export function getDayOfWeek(key: string): number {
+  const safe = (key || "").split("T")[0];
+  const [y, m, d] = safe.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+/**
+ * Returns the Monday..Sunday [startKey, endKey] bounds containing `key`.
+ */
+export function getIsoWeekBounds(key: string): {
+  startKey: string;
+  endKey: string;
+} {
+  const dow = getDayOfWeek(key); // 0=Sun..6=Sat
+  const offsetFromMon = dow === 0 ? -6 : 1 - dow;
+  const startKey = addCalendarDays(key, offsetFromMon);
+  const endKey = addCalendarDays(startKey, 6);
+  return { startKey, endKey };
+}
+
+/**
+ * Computes the next local YYYY-MM-DD (preserving optional THH:mm) for a recurring task.
+ */
+export function getNextRecurringDeadline(
+  deadline: string,
+  recurrence: "daily" | "weekdays" | "weekly" | "monthly"
+): string {
+  const [datePart, timePart] = (deadline || "").split("T");
+  const base = isValidDateKey(datePart) ? datePart : toLocalDateKey(new Date());
+  let nextDate = base;
+
+  if (recurrence === "daily") {
+    nextDate = addCalendarDays(base, 1);
+  } else if (recurrence === "weekdays") {
+    let cursor = addCalendarDays(base, 1);
+    while (getDayOfWeek(cursor) === 0 || getDayOfWeek(cursor) === 6) {
+      cursor = addCalendarDays(cursor, 1);
+    }
+    nextDate = cursor;
+  } else if (recurrence === "weekly") {
+    nextDate = addCalendarDays(base, 7);
+  } else if (recurrence === "monthly") {
+    const [y, m, d] = base.split("-").map(Number);
+    const nextMonth = m === 12 ? 1 : m + 1;
+    const nextYear = m === 12 ? y + 1 : y;
+    const maxDay = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
+    const clampedDay = Math.min(d, maxDay);
+    nextDate = `${nextYear}-${String(nextMonth).padStart(2, "0")}-${String(
+      clampedDay
+    ).padStart(2, "0")}`;
+  }
+
+  return timePart ? `${nextDate}T${timePart}` : nextDate;
+}
+
 /**
  * Derives sorted unique years from the current date, profile settings, and user data.
  * Never relies on hardcoded years.

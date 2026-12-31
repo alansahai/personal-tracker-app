@@ -1,23 +1,28 @@
-import { Habit, HabitLog, PlannerTask, YearSummary } from "@/types/tracker";
+import {
+  Habit,
+  HabitLog,
+  PlannerTask,
+  RestDay,
+  YearSummary,
+} from "@/types/tracker";
 import {
   addCalendarDays,
   diffCalendarDays,
+  getDayOfWeek,
   getDaysInYear,
+  getIsoWeekBounds,
   toLocalDateKey,
 } from "./dates";
 
 export type ContributionLevel = 0 | 1 | 2 | 3 | 4;
 
 export type HabitLogsByDate = Record<string, Record<string, HabitLog>>;
+export type RestDaysByDate = Record<string, RestDay>;
 
 export function buildHabitLogDocId(dateKey: string, habitId: string): string {
   return `${dateKey}__${habitId}`;
 }
 
-/**
- * Derives completion and stretch status strictly from `value` and
- * the log's snapshotted min/stretch targets — never from a separate boolean.
- */
 export function deriveHabitLogStatus(
   log: Pick<
     HabitLog,
@@ -35,9 +40,6 @@ export function deriveHabitLogStatus(
   return { completed: true, stretched };
 }
 
-/**
- * A habit counts toward a date only if that date is within `[startDate, archivedAt)`.
- */
 export function isHabitActiveOnDate(habit: Habit, dateKey: string): boolean {
   if (dateKey < habit.startDate) return false;
   if (habit.archivedAt !== null && dateKey >= habit.archivedAt) return false;
@@ -45,33 +47,97 @@ export function isHabitActiveOnDate(habit: Habit, dateKey: string): boolean {
 }
 
 /**
- * Computes a 0..4 contribution level for a given day using ONLY habits active on `dateKey`
- * and ONLY snapshotted targets saved on each HabitLog.
+ * Counts how many days in the Mon-Sun week containing `dateKey` a habit met its minimum.
+ */
+export function countHabitCompletionsInWeek(
+  habitId: string,
+  dateKey: string,
+  logsByDate: HabitLogsByDate
+): number {
+  const { startKey, endKey } = getIsoWeekBounds(dateKey);
+  let count = 0;
+  let cursor = startKey;
+  while (cursor <= endKey) {
+    const log = logsByDate[cursor]?.[habitId];
+    if (log && deriveHabitLogStatus(log).completed) {
+      count++;
+    }
+    cursor = addCalendarDays(cursor, 1);
+  }
+  return count;
+}
+
+/**
+ * Determines whether a habit is scheduled / due on `dateKey`.
+ * - `daily`: every active day
+ * - `weekdays`: only on configured days of week (0=Sun..6=Sat)
+ * - `weekly_count`: due until the weekly `timesPerWeek` quota is already satisfied
+ */
+export function isHabitDueOnDate(
+  habit: Habit,
+  dateKey: string,
+  logsByDate: HabitLogsByDate
+): boolean {
+  if (!isHabitActiveOnDate(habit, dateKey)) return false;
+  const schedule = habit.schedule || { kind: "daily" };
+  if (schedule.kind === "daily") return true;
+  if (schedule.kind === "weekdays") {
+    return schedule.days.includes(getDayOfWeek(dateKey));
+  }
+  if (schedule.kind === "weekly_count") {
+    const loggedOnDate = Boolean(
+      logsByDate[dateKey]?.[habit.id] &&
+        deriveHabitLogStatus(logsByDate[dateKey][habit.id]).completed
+    );
+    if (loggedOnDate) return true;
+    const weekDone = countHabitCompletionsInWeek(habit.id, dateKey, logsByDate);
+    return weekDone < schedule.timesPerWeek;
+  }
+  return true;
+}
+
+export function formatScheduleLabel(habit: Habit): string {
+  const schedule = habit.schedule || { kind: "daily" };
+  if (schedule.kind === "daily") return "Every day";
+  if (schedule.kind === "weekdays") {
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    return schedule.days.map((d) => names[d]).join(", ");
+  }
+  return `${schedule.timesPerWeek}x / week`;
+}
+
+/**
+ * Computes a 0..4 contribution level for `dateKey` using habits due on that date
+ * and snapshotted targets saved on each HabitLog.
  */
 export function computeDayLevel(
   dateKey: string,
   habits: Habit[],
-  logsByDate: HabitLogsByDate
+  logsByDate: HabitLogsByDate,
+  restDaysByDate: RestDaysByDate = {}
 ): {
   level: ContributionLevel;
   completedCount: number;
   stretchCount: number;
   totalActive: number;
+  isRestDay: boolean;
 } {
+  const isRestDay = Boolean(restDaysByDate[dateKey]);
   const activeOnDay = habits.filter((h) => isHabitActiveOnDate(h, dateKey));
   if (activeOnDay.length === 0) {
-    return { level: 0, completedCount: 0, stretchCount: 0, totalActive: 0 };
-  }
-
-  const dayEntries = logsByDate[dateKey];
-  if (!dayEntries) {
     return {
       level: 0,
       completedCount: 0,
       stretchCount: 0,
-      totalActive: activeOnDay.length,
+      totalActive: 0,
+      isRestDay,
     };
   }
+
+  const dueOnDay = activeOnDay.filter((h) =>
+    isHabitDueOnDate(h, dateKey, logsByDate)
+  );
+  const dayEntries = logsByDate[dateKey] || {};
 
   let completedCount = 0;
   let stretchCount = 0;
@@ -88,16 +154,19 @@ export function computeDayLevel(
     }
   }
 
+  const denominator = dueOnDay.length > 0 ? dueOnDay.length : activeOnDay.length;
+
   if (completedCount === 0) {
     return {
       level: 0,
       completedCount: 0,
       stretchCount: 0,
-      totalActive: activeOnDay.length,
+      totalActive: dueOnDay.length,
+      isRestDay,
     };
   }
 
-  const ratio = completedCount / activeOnDay.length;
+  const ratio = completedCount / denominator;
   let level: ContributionLevel = 1;
   if (ratio >= 1 && stretchCount > 0) {
     level = 4;
@@ -109,7 +178,8 @@ export function computeDayLevel(
     level = 1;
   }
 
-  const hasQuantHabit = activeOnDay.some((h) => h.type !== "boolean");
+  const targetList = dueOnDay.length > 0 ? dueOnDay : activeOnDay;
+  const hasQuantHabit = targetList.some((h) => h.type !== "boolean");
   if (!hasQuantHabit && ratio >= 1) {
     level = 4;
   }
@@ -118,13 +188,11 @@ export function computeDayLevel(
     level,
     completedCount,
     stretchCount,
-    totalActive: activeOnDay.length,
+    totalActive: dueOnDay.length,
+    isRestDay,
   };
 }
 
-/**
- * Counts days completed strictly within a single calendar year (supports leap years).
- */
 export function countCompletedDaysInYear(
   year: number,
   habits: Habit[],
@@ -206,13 +274,16 @@ export function computeYearSummary(
 }
 
 /**
- * Computes current & longest streak for a specific habit (or overall across habits active each day).
+ * Computes current & longest streak respecting schedules and bounded rest days.
+ * - Unscheduled days (e.g. weekend for a Mon-Fri habit) do not break a streak.
+ * - Explicit rest days preserve a streak without inflating completed day counts.
  */
 export function computeStreaks(
   habits: Habit[],
   logsByDate: HabitLogsByDate,
   habitId?: string,
-  todayKey: string = toLocalDateKey(new Date())
+  todayKey: string = toLocalDateKey(new Date()),
+  restDaysByDate: RestDaysByDate = {}
 ): { current: number; longest: number; totalDays: number } {
   const targetHabits = habitId
     ? habits.filter((h) => h.id === habitId)
@@ -232,33 +303,52 @@ export function computeStreaks(
     });
   };
 
-  const allDates = Object.keys(logsByDate).sort();
-  let totalDays = 0;
+  const isDayExcused = (dateKey: string): boolean => {
+    if (restDaysByDate[dateKey]) return true;
+    const anyActive = targetHabits.some((h) => isHabitActiveOnDate(h, dateKey));
+    if (!anyActive) return false;
+    // Excused if NO target habit is due on this date (e.g. non-scheduled weekday or weekly quota met)
+    return targetHabits.every((h) => !isHabitDueOnDate(h, dateKey, logsByDate));
+  };
+
+  // Compute earliest startDate to scan safely up to todayKey
+  let minStart = todayKey;
+  for (const h of targetHabits) {
+    if (h.startDate && h.startDate < minStart) minStart = h.startDate;
+  }
+  for (const dk of Object.keys(logsByDate)) {
+    if (dk < minStart) minStart = dk;
+  }
+
+  const totalDays = Object.keys(logsByDate).filter((dk) => isDayDone(dk)).length;
+
   let longest = 0;
   let running = 0;
-  let prevKey: string | null = null;
-
-  for (const dk of allDates) {
-    if (!isDayDone(dk)) continue;
-    totalDays++;
-    if (prevKey) {
-      const diff = diffCalendarDays(prevKey, dk);
-      running = diff === 1 ? running + 1 : 1;
-    } else {
-      running = 1;
+  let cursor = minStart;
+  const maxSpan = Math.min(4000, Math.max(0, diffCalendarDays(minStart, todayKey)) + 1);
+  for (let i = 0; i < maxSpan; i++) {
+    if (isDayDone(cursor)) {
+      running++;
+      if (running > longest) longest = running;
+    } else if (!isDayExcused(cursor)) {
+      running = 0;
     }
-    if (running > longest) longest = running;
-    prevKey = dk;
+    cursor = addCalendarDays(cursor, 1);
   }
 
+  // Current streak backwards from today (skip today if not done yet)
   let current = 0;
-  let cursorKey = todayKey;
-  if (!isDayDone(cursorKey)) {
-    cursorKey = addCalendarDays(cursorKey, -1);
+  let backKey = todayKey;
+  if (!isDayDone(backKey)) {
+    backKey = addCalendarDays(backKey, -1);
   }
-  while (isDayDone(cursorKey)) {
-    current++;
-    cursorKey = addCalendarDays(cursorKey, -1);
+  for (let i = 0; i < maxSpan && backKey >= minStart; i++) {
+    if (isDayDone(backKey)) {
+      current++;
+    } else if (!isDayExcused(backKey)) {
+      break;
+    }
+    backKey = addCalendarDays(backKey, -1);
   }
 
   return { current, longest, totalDays };
@@ -282,7 +372,8 @@ export function computeMonthlyRecap(
   habits: Habit[],
   logsByDate: HabitLogsByDate,
   tasks: PlannerTask[],
-  todayKey: string = toLocalDateKey(new Date())
+  todayKey: string = toLocalDateKey(new Date()),
+  restDaysByDate: RestDaysByDate = {}
 ): MonthlyRecap {
   const monthDate = new Date(year, monthIndex, 1);
   const monthLabel = monthDate.toLocaleDateString("en-US", {
@@ -306,7 +397,7 @@ export function computeMonthlyRecap(
 
   for (let d = 1; d <= daysInMonth; d++) {
     const dk = `${monthKey}-${String(d).padStart(2, "0")}`;
-    const res = computeDayLevel(dk, habits, logsByDate);
+    const res = computeDayLevel(dk, habits, logsByDate, restDaysByDate);
     if (res.completedCount > 0) {
       activeDays++;
       totalHabitCheckIns += res.completedCount;
