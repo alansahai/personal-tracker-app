@@ -9,6 +9,7 @@ import {
   exportUserDataReadOnly,
 } from "@/lib/backup";
 import { MigrationDryRunReport } from "@/lib/migration";
+import { triggerFileDownload as triggerDownload } from "@/lib/download";
 import { ColorMode, HeatmapThemeId } from "@/types/tracker";
 import {
   Check,
@@ -25,18 +26,6 @@ import {
   Upload,
   User,
 } from "lucide-react";
-
-function triggerDownload(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
 
 export function SettingsView() {
   const {

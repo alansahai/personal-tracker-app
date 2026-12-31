@@ -16,11 +16,14 @@ import {
 } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
 import { startFocusSession } from "./FocusTimerBanner";
+import { generateTasksIcs } from "@/lib/ics";
+import { triggerFileDownload } from "@/lib/download";
 import {
   AlarmClock,
   CalendarClock,
   CheckCircle2,
   Circle,
+  Download,
   Edit3,
   Plus,
   Repeat,
@@ -146,14 +149,34 @@ export function TaskPlannerView() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewTask}
-          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
-        >
-          <Plus className="h-4 w-4" />
-          New Deadline
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={tasks.filter((t) => !t.completed).length === 0}
+            onClick={() => {
+              const ics = generateTasksIcs(tasks, { includeCompleted: false });
+              triggerFileDownload(
+                `alan-deadlines-${todayKey}.ics`,
+                ics,
+                "text/calendar;charset=utf-8"
+              );
+            }}
+            title="Download active deadlines as an iCalendar (.ics) file"
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-emerald-500/40 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-[var(--tone-sky)]" />
+            Export .ics
+          </button>
+
+          <button
+            type="button"
+            onClick={openNewTask}
+            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+          >
+            <Plus className="h-4 w-4" />
+            New Deadline
+          </button>
+        </div>
       </div>
 
       <div className="flex gap-2">
