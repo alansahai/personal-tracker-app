@@ -1,31 +1,76 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
 import { HEATMAP_THEMES } from "@/lib/themes";
-import { exportUserDataReadOnly } from "@/lib/backup";
+import {
+  exportHabitLogsToCsv,
+  exportTasksToCsv,
+  exportUserDataReadOnly,
+} from "@/lib/backup";
+import { MigrationDryRunReport } from "@/lib/migration";
 import { ColorMode, HeatmapThemeId } from "@/types/tracker";
 import {
   Check,
+  Database,
   Download,
+  FileSpreadsheet,
   LogOut,
   Monitor,
   Moon,
   Palette,
+  Play,
+  RefreshCw,
   Sun,
+  Upload,
   User,
 } from "lucide-react";
 
+function triggerDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function SettingsView() {
-  const { user, profile, updateProfile, signOut } = useTracker();
+  const {
+    user,
+    profile,
+    habits,
+    habitLogs,
+    tasks,
+    updateProfile,
+    signOut,
+    runMigrationDryRun,
+    applyMigration,
+    importBackupJson,
+  } = useTracker();
 
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [handle, setHandle] = useState(profile.handle);
   const [motto, setMotto] = useState(profile.motto);
   const [saved, setSaved] = useState(false);
+
   const [exporting, setExporting] = useState(false);
   const [exportSummary, setExportSummary] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  const [importing, setImporting] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [dryRunReport, setDryRunReport] =
+    useState<MigrationDryRunReport | null>(null);
+  const [migrating, setMigrating] = useState(false);
+  const [migrationStatus, setMigrationStatus] = useState<string | null>(null);
+  const [migrationError, setMigrationError] = useState<string | null>(null);
 
   useEffect(() => {
     setDisplayName(profile.displayName);
@@ -35,13 +80,17 @@ export function SettingsView() {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateProfile({
-      displayName: displayName.trim() || "Alan S",
-      handle: handle.trim() || "@alansahai",
-      motto: motto.trim(),
-    });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    try {
+      await updateProfile({
+        displayName: displayName.trim() || "Alan S",
+        handle: handle.trim() || "@alansahai",
+        motto: motto.trim(),
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      // Global banner shows write error
+    }
   };
 
   const handleExportJson = async () => {
@@ -54,20 +103,14 @@ export function SettingsView() {
         user.uid,
         user.email || "alansahai123@gmail.com"
       );
-      const blob = new Blob([JSON.stringify(payload, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `alan-tracker-backup-${stamp}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerDownload(
+        `alan-tracker-backup-${stamp}.json`,
+        JSON.stringify(payload, null, 2),
+        "application/json"
+      );
       setExportSummary(
-        `Exported ${payload.habits.length} habit(s), ${payload.logs.length} day log(s), and ${payload.tasks.length} task(s).`
+        `Exported ${payload.habits.length} habit(s), ${payload.habitLogs.length} v2 log(s), ${payload.logs.length} legacy day(s), and ${payload.tasks.length} task(s).`
       );
     } catch (err) {
       setExportError(
@@ -78,9 +121,85 @@ export function SettingsView() {
     }
   };
 
+  const handleExportLogsCsv = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerDownload(
+      `alan-tracker-habit-logs-${stamp}.csv`,
+      exportHabitLogsToCsv(habitLogs, habits),
+      "text/csv;charset=utf-8"
+    );
+  };
+
+  const handleExportTasksCsv = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerDownload(
+      `alan-tracker-tasks-${stamp}.csv`,
+      exportTasksToCsv(tasks),
+      "text/csv;charset=utf-8"
+    );
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImporting(true);
+    setImportError(null);
+    setImportStatus(null);
+    try {
+      const raw = await file.text();
+      const res = await importBackupJson(raw);
+      setImportStatus(
+        `Restored ${res.restoredHabits} habit(s), ${res.restoredHabitLogs} habit log(s), and ${res.restoredTasks} task(s).`
+      );
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : "Failed to import backup."
+      );
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleDryRun = async () => {
+    setMigrating(true);
+    setMigrationError(null);
+    setMigrationStatus(null);
+    try {
+      const report = await runMigrationDryRun();
+      setDryRunReport(report);
+    } catch (err) {
+      setMigrationError(
+        err instanceof Error ? err.message : "Failed to generate dry run."
+      );
+    } finally {
+      setMigrating(false);
+    }
+  };
+
+  const handleExecuteMigration = async () => {
+    if (!dryRunReport) return;
+    setMigrating(true);
+    setMigrationError(null);
+    setMigrationStatus(null);
+    try {
+      const res = await applyMigration(dryRunReport);
+      setMigrationStatus(
+        `Migration complete: applied ${res.writtenOps} update(s), preserved ${res.skippedLogs} existing v2 log(s). Legacy logs/ left intact.`
+      );
+      const refreshed = await runMigrationDryRun();
+      setDryRunReport(refreshed);
+    } catch (err) {
+      setMigrationError(
+        err instanceof Error ? err.message : "Migration execution failed."
+      );
+    } finally {
+      setMigrating(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
-      {/* Profile Settings */}
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="mb-4 flex items-center gap-2">
           <User className="h-4 w-4 text-emerald-400" />
@@ -127,7 +246,7 @@ export function SettingsView() {
               htmlFor="set-motto"
               className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
             >
-              2027 Motto / Bio
+              Motto / Bio
             </label>
             <input
               id="set-motto"
@@ -155,7 +274,6 @@ export function SettingsView() {
         </form>
       </section>
 
-      {/* Custom Heatmap Themes */}
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="mb-4 flex items-center gap-2">
           <Palette className="h-4 w-4 text-emerald-400" />
@@ -170,7 +288,7 @@ export function SettingsView() {
               <button
                 key={themeId}
                 type="button"
-                onClick={() => updateProfile({ heatmapTheme: themeId })}
+                onClick={() => updateProfile({ heatmapTheme: themeId }).catch(() => {})}
                 className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition ${
                   active
                     ? "border-emerald-500 bg-emerald-500/10"
@@ -199,7 +317,6 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* Appearance Mode */}
       <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <h2 className="mb-3 text-sm font-semibold">Appearance</h2>
         <div className="grid grid-cols-3 gap-2.5">
@@ -213,7 +330,7 @@ export function SettingsView() {
             <button
               key={id}
               type="button"
-              onClick={() => updateProfile({ colorMode: id })}
+              onClick={() => updateProfile({ colorMode: id }).catch(() => {})}
               className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition ${
                 profile.colorMode === id
                   ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
@@ -227,18 +344,19 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* Data Backup (Read-Only) */}
-      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold">
-              Data Backup (Read-Only JSON Export)
-            </h2>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Reads your current profile, habits, logs, and tasks without making
-              any changes.
-            </p>
-          </div>
+      {/* Data Backup, CSV Export & Validated Import */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <div>
+          <h2 className="text-sm font-semibold">
+            Data Backup, Export &amp; Import
+          </h2>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Download a full read-only JSON backup, export CSV spreadsheets, or
+            restore from a validated JSON backup.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={handleExportJson}
@@ -248,16 +366,133 @@ export function SettingsView() {
             <Download className="h-3.5 w-3.5" />
             {exporting ? "Exporting..." : "Export JSON Backup"}
           </button>
+
+          <button
+            type="button"
+            onClick={handleExportLogsCsv}
+            disabled={!user}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium transition hover:border-emerald-500/40 disabled:opacity-60"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Export Habit Logs CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportTasksCsv}
+            disabled={!user}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium transition hover:border-emerald-500/40 disabled:opacity-60"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Export Tasks CSV
+          </button>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportFile}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importing || !user}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium transition hover:border-sky-500/40 disabled:opacity-60"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            {importing ? "Importing..." : "Import JSON Backup"}
+          </button>
         </div>
+
         {exportSummary && (
-          <p className="mt-2.5 text-xs text-emerald-400">{exportSummary}</p>
+          <p className="text-xs text-emerald-400">{exportSummary}</p>
         )}
-        {exportError && (
-          <p className="mt-2.5 text-xs text-rose-400">{exportError}</p>
+        {exportError && <p className="text-xs text-rose-400">{exportError}</p>}
+        {importStatus && (
+          <p className="text-xs text-emerald-400">{importStatus}</p>
+        )}
+        {importError && <p className="text-xs text-rose-400">{importError}</p>}
+      </section>
+
+      {/* Schema v2 Migration Dry-Run & Execution */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <Database className="h-4 w-4 text-emerald-400" />
+              <h2 className="text-sm font-semibold">
+                Schema Migration (v{profile.schemaVersion} → v2)
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Preview assumed start dates and target snapshots in dry-run mode
+              before migrating legacy logs to habitLogs/.
+            </p>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleDryRun}
+              disabled={migrating || !user}
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium hover:border-emerald-500/40 disabled:opacity-60"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {migrating ? "Checking..." : "Run Dry-Run"}
+            </button>
+
+            {dryRunReport && (
+              <button
+                type="button"
+                onClick={handleExecuteMigration}
+                disabled={migrating}
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <Play className="h-3.5 w-3.5" />
+                Apply Migration
+              </button>
+            )}
+          </div>
+        </div>
+
+        {dryRunReport && (
+          <div className="space-y-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <p className="font-mono-num">
+              Habits to upgrade: {dryRunReport.summary.habitsToUpgrade} · Logs
+              to create: {dryRunReport.summary.logsToCreate} · Already in v2:{" "}
+              {dryRunReport.summary.logsSkippedExisting} · Tasks to upgrade:{" "}
+              {dryRunReport.summary.tasksToUpgrade}
+            </p>
+            {dryRunReport.habits.map((h) => (
+              <p key={h.habitId} className="text-[11px] text-[var(--text-secondary)]">
+                • <strong>{h.title}</strong>: startDate={h.assumedStartDate} (
+                {h.startDateReason}), min={h.minTarget}, stretch=
+                {h.stretchTarget}
+              </p>
+            ))}
+            {dryRunReport.logs.slice(0, 8).map((l) => (
+              <p key={l.docId} className="text-[11px] text-[var(--text-secondary)]">
+                • <span className="font-mono-num">{l.docId}</span> [{l.action}]:
+                value={l.value}, {l.targetSnapshotSource}
+              </p>
+            ))}
+            {dryRunReport.logs.length > 8 && (
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                …and {dryRunReport.logs.length - 8} more log entries.
+              </p>
+            )}
+          </div>
+        )}
+
+        {migrationStatus && (
+          <p className="text-xs text-emerald-400">{migrationStatus}</p>
+        )}
+        {migrationError && (
+          <p className="text-xs text-rose-400">{migrationError}</p>
         )}
       </section>
 
-      {/* Account */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div>
           <p className="text-xs font-medium">Signed in as</p>

@@ -1,0 +1,334 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  backupFileSchema,
+  habitLogSchema,
+  habitSchema,
+  plannerTaskSchema,
+} from "@/lib/schemas";
+import { buildMigrationDryRunPlan } from "@/lib/migration";
+import {
+  exportHabitLogsToCsv,
+  exportTasksToCsv,
+  parseAndValidateBackupJson,
+} from "@/lib/backup";
+import { UserProfile } from "@/types/tracker";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore - ESM helper script tested directly
+import { listAllDocs } from "../scripts/firestore-rest-helpers.mjs";
+
+const DEFAULT_PROFILE: UserProfile = {
+  schemaVersion: 2,
+  displayName: "Alan S",
+  handle: "@alansahai",
+  motto: "Focus",
+  heatmapTheme: "github-green",
+  colorMode: "dark",
+  targetYear: 2027,
+  createdAt: "2026-12-31T10:00:00.000Z",
+};
+
+describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", () => {
+  it("validates habitLogs schema and rejects mismatched docId or invalid dates", () => {
+    const valid = habitLogSchema.safeParse({
+      id: "2027-01-01__h1",
+      schemaVersion: 2,
+      habitId: "h1",
+      date: "2027-01-01",
+      habitType: "count",
+      value: 5,
+      minTargetSnapshot: 3,
+      stretchTargetSnapshot: 10,
+      note: "Ch 1",
+      updatedAt: "2027-01-01T10:00:00.000Z",
+    });
+    expect(valid.success).toBe(true);
+
+    const badId = habitLogSchema.safeParse({
+      id: "2027-01-01__wrong",
+      schemaVersion: 2,
+      habitId: "h1",
+      date: "2027-01-01",
+      habitType: "count",
+      value: 5,
+      minTargetSnapshot: 3,
+      stretchTargetSnapshot: 10,
+      note: "",
+      updatedAt: "2027-01-01T10:00:00.000Z",
+    });
+    expect(badId.success).toBe(false);
+
+    const badDate = habitSchema.safeParse({
+      id: "h1",
+      schemaVersion: 2,
+      title: "Test",
+      description: "",
+      type: "boolean",
+      unit: "day",
+      minTarget: 1,
+      stretchTarget: 1,
+      startDate: "2027-02-30",
+      pinned: true,
+      archived: false,
+      archivedAt: null,
+      createdAt: "2027-01-01T00:00:00.000Z",
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    });
+    expect(badDate.success).toBe(false);
+
+    const badTask = plannerTaskSchema.safeParse({
+      id: "t1",
+      title: "",
+      deadline: "not-a-date",
+      createdAt: "2027-01-01T00:00:00.000Z",
+    });
+    expect(badTask.success).toBe(false);
+  });
+
+  it("dry run reports assumed startDates, target snapshots, and idempotent skips", () => {
+    const plan = buildMigrationDryRunPlan({
+      rawProfile: {
+        displayName: "Alan S",
+        handle: "@alansahai",
+        motto: "Keep shipping",
+        heatmapTheme: "github-green",
+        colorMode: "dark",
+        targetYear: 2027,
+        createdAt: "2027-01-05T10:00:00.000Z",
+      },
+      rawHabits: [
+        {
+          id: "read-book",
+          data: {
+            title: "Read Book",
+            description: "",
+            type: "count",
+            unit: "pages",
+            minTarget: 3,
+            stretchTarget: 12,
+            pinned: true,
+            archived: false,
+            createdAt: "2027-01-05T10:00:00.000Z",
+            updatedAt: "2027-01-05T10:00:00.000Z",
+          },
+        },
+      ],
+      rawLegacyLogs: [
+        {
+          id: "2027-01-02",
+          data: {
+            date: "2027-01-02",
+            updatedAt: "2027-01-02T20:00:00.000Z",
+            entries: {
+              "read-book": {
+                completed: true,
+                value: 6,
+                note: "Atomic Habits",
+                updatedAt: "2027-01-02T20:00:00.000Z",
+              },
+            },
+          },
+        },
+        {
+          id: "2027-01-06",
+          data: {
+            date: "2027-01-06",
+            updatedAt: "2027-01-06T20:00:00.000Z",
+            entries: {
+              "read-book": {
+                completed: true,
+                value: 15,
+                updatedAt: "2027-01-06T20:00:00.000Z",
+              },
+            },
+          },
+        },
+      ],
+      existingHabitLogs: [
+        {
+          id: "2027-01-06__read-book",
+          data: {
+            schemaVersion: 2,
+            habitId: "read-book",
+            date: "2027-01-06",
+            habitType: "count",
+            value: 20,
+            minTargetSnapshot: 3,
+            stretchTargetSnapshot: 12,
+            note: "Already in v2",
+            updatedAt: "2027-01-06T21:00:00.000Z",
+          },
+        },
+      ],
+      rawTasks: [
+        {
+          id: "t1",
+          data: {
+            title: "Ship phase 1",
+            description: "",
+            priority: "high",
+            tag: "Dev",
+            deadline: "2027-01-10",
+            completed: true,
+            completedAt: "2027-01-09T12:00:00.000Z",
+            createdAt: "2027-01-05T10:00:00.000Z",
+          },
+        },
+      ],
+      defaultProfile: DEFAULT_PROFILE,
+      fallbackTodayKey: "2027-01-10",
+    });
+
+    // Backfilled log on 2027-01-02 predates createdAt 2027-01-05 -> assumedStartDate should be 2027-01-02
+    expect(plan.habits[0].assumedStartDate).toBe("2027-01-02");
+    expect(plan.summary.logsToCreate).toBe(1);
+    expect(plan.summary.logsSkippedExisting).toBe(1);
+    expect(plan.logs[0].assumedMinTargetSnapshot).toBe(3);
+    expect(plan.logs[0].assumedStretchTargetSnapshot).toBe(12);
+    expect(plan.tasks[0].needsUpdate).toBe(true);
+    expect(plan.tasks[0].assumedCompletedDate).toBe("2027-01-09");
+  });
+
+  it("exports CSV with proper RFC-4180 quoting and parses valid JSON backups", () => {
+    const csv = exportHabitLogsToCsv(
+      [
+        {
+          id: "2027-01-01__h1",
+          schemaVersion: 2,
+          habitId: "h1",
+          date: "2027-01-01",
+          habitType: "count",
+          value: 10,
+          minTargetSnapshot: 3,
+          stretchTargetSnapshot: 10,
+          note: 'Read "Atomic, Habits"',
+          updatedAt: "2027-01-01T12:00:00.000Z",
+        },
+      ],
+      [
+        {
+          id: "h1",
+          schemaVersion: 2,
+          title: "Read Book",
+          description: "",
+          type: "count",
+          unit: "pages",
+          minTarget: 3,
+          stretchTarget: 10,
+          startDate: "2027-01-01",
+          pinned: true,
+          archived: false,
+          archivedAt: null,
+          createdAt: "2027-01-01T00:00:00.000Z",
+          updatedAt: "2027-01-01T00:00:00.000Z",
+        },
+      ]
+    );
+    expect(csv).toContain('"Read ""Atomic, Habits"""');
+    expect(csv).toContain(",true,true,");
+
+    const taskCsv = exportTasksToCsv([
+      {
+        id: "t1",
+        schemaVersion: 2,
+        title: "Deploy, verify",
+        description: "",
+        priority: "high",
+        tag: "Dev",
+        deadline: "2027-01-05",
+        completed: false,
+        completedAt: null,
+        completedDate: null,
+        createdAt: "2027-01-01T00:00:00.000Z",
+      },
+    ]);
+    expect(taskCsv).toContain('"Deploy, verify"');
+
+    const backup = parseAndValidateBackupJson(
+      JSON.stringify({
+        exportedAt: "2027-01-01T00:00:00.000Z",
+        schemaVersion: 1,
+        projectId: "alan-personal-tracker",
+        uid: "u1",
+        email: "alansahai123@gmail.com",
+        profile: null,
+        habits: [],
+        logs: [],
+        tasks: [],
+      })
+    );
+    expect(backupFileSchema.safeParse(backup).success).toBe(true);
+    expect(() => parseAndValidateBackupJson("{bad json")).toThrow();
+  });
+
+  it("export helper listAllDocs pages through all documents across multiple nextPageTokens", async () => {
+    const pages: Record<string, { documents: unknown[]; nextPageToken?: string }> = {
+      "": {
+        documents: [
+          {
+            name: "projects/p/databases/(default)/documents/users/u/logs/2027-01-01",
+            fields: { date: { stringValue: "2027-01-01" } },
+          },
+          {
+            name: "projects/p/databases/(default)/documents/users/u/logs/2027-01-02",
+            fields: { date: { stringValue: "2027-01-02" } },
+          },
+        ],
+        nextPageToken: "page2",
+      },
+      page2: {
+        documents: [
+          {
+            name: "projects/p/databases/(default)/documents/users/u/logs/2027-01-03",
+            fields: { date: { stringValue: "2027-01-03" } },
+          },
+        ],
+        nextPageToken: "page3",
+      },
+      page3: {
+        documents: [
+          {
+            name: "projects/p/databases/(default)/documents/users/u/logs/2027-01-04",
+            fields: { date: { stringValue: "2027-01-04" } },
+          },
+        ],
+      },
+    };
+
+    const mockFetch = (async (input: RequestInfo | URL) => {
+      const url =
+        input instanceof URL ? input : new URL(typeof input === "string" ? input : input.url);
+      const token = url.searchParams.get("pageToken") || "";
+      return new Response(JSON.stringify(pages[token]), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const docs = await listAllDocs(
+      "https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents",
+      "users/u/logs",
+      "tok",
+      mockFetch,
+      2
+    );
+
+    expect(docs.map((d: { id: string }) => d.id)).toEqual([
+      "2027-01-01",
+      "2027-01-02",
+      "2027-01-03",
+      "2027-01-04",
+    ]);
+  });
+
+  it("confirms /keys/ and /backups/ are listed in .gitignore", () => {
+    const gitignore = fs.readFileSync(
+      path.resolve(process.cwd(), ".gitignore"),
+      "utf8"
+    );
+    expect(gitignore).toMatch(/^\/keys\/$/m);
+    expect(gitignore).toMatch(/^\/backups\/$/m);
+    expect(gitignore).toMatch(/^\*\.adminsdk\*\.json$/m);
+  });
+});
