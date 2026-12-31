@@ -1,0 +1,311 @@
+import { z } from "zod";
+import {
+  CURRENT_SCHEMA_VERSION,
+  Habit,
+  HabitLog,
+  LegacyDayLog,
+  PlannerTask,
+  UserProfile,
+} from "@/types/tracker";
+import { isValidDateKey, toLocalDateKey } from "@/lib/dates";
+
+export const dateKeySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+  .refine(isValidDateKey, "Invalid calendar date");
+
+export const habitTypeSchema = z.enum(["boolean", "count", "duration"]);
+export const heatmapThemeSchema = z.enum([
+  "github-green",
+  "ocean-blue",
+  "amber-fire",
+]);
+export const colorModeSchema = z.enum(["dark", "light", "system"]);
+export const prioritySchema = z.enum(["high", "medium", "low"]);
+
+export const userProfileSchema = z.object({
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(1),
+  displayName: z.string().trim().min(1).max(80),
+  handle: z.string().trim().min(1).max(50),
+  motto: z.string().max(300).default(""),
+  heatmapTheme: heatmapThemeSchema.default("github-green"),
+  colorMode: colorModeSchema.default("dark"),
+  targetYear: z.number().int().min(2020).max(2100).default(2027),
+  createdAt: z.string().min(10).max(64),
+  lastMigratedAt: z.string().min(10).max(64).optional(),
+});
+
+export const habitSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(1),
+    title: z.string().trim().min(1).max(120),
+    description: z.string().max(500).default(""),
+    type: habitTypeSchema,
+    unit: z.string().trim().min(1).max(30),
+    minTarget: z.number().min(1).max(100000),
+    stretchTarget: z.number().min(1).max(100000),
+    startDate: dateKeySchema,
+    pinned: z.boolean().default(false),
+    archived: z.boolean().default(false),
+    archivedAt: dateKeySchema.nullable().default(null),
+    createdAt: z.string().min(10).max(64),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .refine((h) => h.stretchTarget >= h.minTarget, {
+    message: "stretchTarget must be >= minTarget",
+    path: ["stretchTarget"],
+  });
+
+export const habitLogSchema = z
+  .object({
+    id: z.string().min(12).max(140),
+    schemaVersion: z.literal(2),
+    habitId: z.string().min(1).max(128),
+    date: dateKeySchema,
+    habitType: habitTypeSchema,
+    value: z.number().min(0).max(100000),
+    minTargetSnapshot: z.number().min(1).max(100000),
+    stretchTargetSnapshot: z.number().min(1).max(100000),
+    note: z.string().max(1000).default(""),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .refine((l) => l.id === `${l.date}__${l.habitId}`, {
+    message: "id must equal `${date}__${habitId}`",
+    path: ["id"],
+  })
+  .refine((l) => l.stretchTargetSnapshot >= l.minTargetSnapshot, {
+    message: "stretchTargetSnapshot must be >= minTargetSnapshot",
+    path: ["stretchTargetSnapshot"],
+  });
+
+export const plannerTaskSchema = z.object({
+  id: z.string().min(1).max(128),
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(1),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(2000).default(""),
+  priority: prioritySchema.default("medium"),
+  tag: z.string().trim().min(1).max(50).default("Personal"),
+  deadline: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "Invalid deadline format"),
+  completed: z.boolean().default(false),
+  completedAt: z.string().min(10).max(64).nullable().default(null),
+  completedDate: dateKeySchema.nullable().default(null),
+  createdAt: z.string().min(10).max(64),
+});
+
+export const legacyHabitEntrySchema = z.object({
+  completed: z.boolean(),
+  value: z.number().min(0).max(100000),
+  note: z.string().max(1000).optional(),
+  updatedAt: z.string().min(10).max(64).optional(),
+});
+
+export const legacyDayLogSchema = z.object({
+  id: z.string().optional(),
+  date: dateKeySchema.optional(),
+  entries: z.record(z.string(), legacyHabitEntrySchema).default({}),
+  updatedAt: z.string().min(10).max(64).optional(),
+});
+
+export const backupFileSchema = z.object({
+  exportedAt: z.string().min(10).max(64),
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION),
+  projectId: z.string().min(1),
+  uid: z.string().min(1),
+  email: z.string().email(),
+  profile: userProfileSchema.partial().nullable().optional(),
+  habits: z.array(z.record(z.string(), z.unknown())).default([]),
+  habitLogs: z.array(z.record(z.string(), z.unknown())).optional(),
+  logs: z.array(z.record(z.string(), z.unknown())).optional(),
+  tasks: z.array(z.record(z.string(), z.unknown())).default([]),
+});
+
+export type BackupFileData = z.infer<typeof backupFileSchema>;
+
+export function isoToLocalDateKey(iso: unknown, fallbackKey: string): string {
+  if (typeof iso === "string" && iso.length >= 10) {
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      return toLocalDateKey(parsed);
+    }
+  }
+  return fallbackKey;
+}
+
+export function normalizeProfile(
+  raw: Record<string, unknown>,
+  defaults: UserProfile
+): UserProfile {
+  return {
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 1,
+    displayName:
+      typeof raw.displayName === "string" && raw.displayName.trim()
+        ? raw.displayName.trim()
+        : defaults.displayName,
+    handle:
+      typeof raw.handle === "string" && raw.handle.trim()
+        ? raw.handle.trim()
+        : defaults.handle,
+    motto: typeof raw.motto === "string" ? raw.motto : defaults.motto,
+    heatmapTheme: heatmapThemeSchema.safeParse(raw.heatmapTheme).success
+      ? (raw.heatmapTheme as UserProfile["heatmapTheme"])
+      : defaults.heatmapTheme,
+    colorMode: colorModeSchema.safeParse(raw.colorMode).success
+      ? (raw.colorMode as UserProfile["colorMode"])
+      : defaults.colorMode,
+    targetYear:
+      typeof raw.targetYear === "number" &&
+      raw.targetYear >= 2020 &&
+      raw.targetYear <= 2100
+        ? Math.trunc(raw.targetYear)
+        : defaults.targetYear,
+    createdAt:
+      typeof raw.createdAt === "string" ? raw.createdAt : defaults.createdAt,
+    ...(typeof raw.lastMigratedAt === "string"
+      ? { lastMigratedAt: raw.lastMigratedAt }
+      : {}),
+  };
+}
+
+export function normalizeHabit(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): Habit {
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : new Date().toISOString();
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+  const minTarget =
+    typeof raw.minTarget === "number" && raw.minTarget >= 1 ? raw.minTarget : 1;
+  const stretchTarget =
+    typeof raw.stretchTarget === "number" && raw.stretchTarget >= minTarget
+      ? raw.stretchTarget
+      : minTarget;
+  const archived = Boolean(raw.archived);
+  const startDate =
+    typeof raw.startDate === "string" && isValidDateKey(raw.startDate)
+      ? raw.startDate
+      : isoToLocalDateKey(createdAt, fallbackTodayKey);
+  const archivedAt =
+    typeof raw.archivedAt === "string" && isValidDateKey(raw.archivedAt)
+      ? raw.archivedAt
+      : archived
+      ? isoToLocalDateKey(updatedAt, fallbackTodayKey)
+      : null;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 1,
+    title:
+      typeof raw.title === "string" && raw.title.trim()
+        ? raw.title.trim()
+        : "Untitled Habit",
+    description: typeof raw.description === "string" ? raw.description : "",
+    type: habitTypeSchema.safeParse(raw.type).success
+      ? (raw.type as Habit["type"])
+      : "boolean",
+    unit:
+      typeof raw.unit === "string" && raw.unit.trim() ? raw.unit.trim() : "day",
+    minTarget,
+    stretchTarget,
+    startDate,
+    pinned: Boolean(raw.pinned),
+    archived,
+    archivedAt,
+    createdAt,
+    updatedAt,
+  };
+}
+
+export function normalizeHabitLog(
+  id: string,
+  raw: Record<string, unknown>
+): HabitLog | null {
+  const parsed = habitLogSchema.safeParse({ id, ...raw });
+  if (parsed.success) return parsed.data;
+  return null;
+}
+
+export function normalizeLegacyDayLog(
+  id: string,
+  raw: Record<string, unknown>
+): LegacyDayLog | null {
+  const dateKey =
+    typeof raw.date === "string" && isValidDateKey(raw.date) ? raw.date : id;
+  if (!isValidDateKey(dateKey)) return null;
+  const parsed = legacyDayLogSchema.safeParse({ ...raw, date: dateKey });
+  if (!parsed.success) return null;
+  const normalizedEntries: LegacyDayLog["entries"] = {};
+  for (const [habitId, entry] of Object.entries(parsed.data.entries)) {
+    normalizedEntries[habitId] = {
+      completed: entry.completed,
+      value: entry.value,
+      note: entry.note || "",
+      updatedAt:
+        entry.updatedAt || parsed.data.updatedAt || new Date().toISOString(),
+    };
+  }
+  return {
+    date: dateKey,
+    entries: normalizedEntries,
+    updatedAt: parsed.data.updatedAt || new Date().toISOString(),
+  };
+}
+
+export function normalizeTask(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): PlannerTask {
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : new Date().toISOString();
+  const completed = Boolean(raw.completed);
+  const completedAt =
+    completed && typeof raw.completedAt === "string" ? raw.completedAt : null;
+  const completedDate =
+    completed &&
+    typeof raw.completedDate === "string" &&
+    isValidDateKey(raw.completedDate)
+      ? raw.completedDate
+      : completed && completedAt
+      ? isoToLocalDateKey(completedAt, fallbackTodayKey)
+      : null;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 1,
+    title:
+      typeof raw.title === "string" && raw.title.trim()
+        ? raw.title.trim()
+        : "Untitled Task",
+    description: typeof raw.description === "string" ? raw.description : "",
+    priority: prioritySchema.safeParse(raw.priority).success
+      ? (raw.priority as PlannerTask["priority"])
+      : "medium",
+    tag:
+      typeof raw.tag === "string" && raw.tag.trim()
+        ? raw.tag.trim()
+        : "Personal",
+    deadline:
+      typeof raw.deadline === "string" &&
+      /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(raw.deadline)
+        ? raw.deadline
+        : fallbackTodayKey,
+    completed,
+    completedAt,
+    completedDate,
+    createdAt,
+  };
+}

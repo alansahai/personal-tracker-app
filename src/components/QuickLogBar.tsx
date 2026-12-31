@@ -3,16 +3,24 @@
 import React, { useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
 import { toLocalDateKey } from "@/lib/dates";
+import { deriveHabitLogStatus, isHabitActiveOnDate } from "@/lib/scoring";
 import { Habit } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
 import { Check, Flame, Plus, Sparkles, Zap } from "lucide-react";
 
 export function QuickLogBar() {
-  const { habits, logsByDate, logHabitForDate } = useTracker();
+  const {
+    habits,
+    logsByDate,
+    setHabitLogValue,
+    incrementHabitLogValue,
+  } = useTracker();
   const todayKey = toLocalDateKey(new Date());
-  const todayEntries = logsByDate[todayKey]?.entries || {};
+  const todayEntries = logsByDate[todayKey] || {};
 
-  const activeHabits = habits.filter((h) => !h.archived);
+  const activeHabits = habits.filter(
+    (h) => !h.archived && isHabitActiveOnDate(h, todayKey)
+  );
 
   const [loggingHabit, setLoggingHabit] = useState<Habit | null>(null);
   const [valueInput, setValueInput] = useState<string>("0");
@@ -21,12 +29,21 @@ export function QuickLogBar() {
 
   const handleTapHabit = async (habit: Habit) => {
     const existing = todayEntries[habit.id];
+    const isDone = existing
+      ? deriveHabitLogStatus(existing).completed
+      : false;
+
     if (habit.type === "boolean") {
-      await logHabitForDate(todayKey, habit.id, {
-        completed: !(existing?.completed ?? false),
-        value: existing?.completed ? 0 : 1,
-        note: existing?.note || "",
-      });
+      try {
+        await setHabitLogValue(
+          todayKey,
+          habit,
+          isDone ? 0 : 1,
+          existing?.note || ""
+        );
+      } catch {
+        // Error surfaced in global banner
+      }
       return;
     }
 
@@ -41,12 +58,15 @@ export function QuickLogBar() {
     setSaving(true);
     try {
       const numeric = Math.max(0, Number(valueInput) || 0);
-      await logHabitForDate(todayKey, loggingHabit.id, {
-        completed: numeric >= loggingHabit.minTarget,
-        value: numeric,
-        note: noteInput.trim(),
-      });
+      await setHabitLogValue(
+        todayKey,
+        loggingHabit,
+        numeric,
+        noteInput.trim()
+      );
       setLoggingHabit(null);
+    } catch {
+      // Error surfaced in global banner; keep modal open
     } finally {
       setSaving(false);
     }
@@ -69,60 +89,71 @@ export function QuickLogBar() {
       <div className="flex flex-wrap gap-2">
         {activeHabits.map((habit) => {
           const entry = todayEntries[habit.id];
-          const metMin =
-            entry &&
-            (habit.type === "boolean"
-              ? entry.completed
-              : entry.completed && entry.value >= habit.minTarget);
+          const status = entry
+            ? deriveHabitLogStatus(entry)
+            : { completed: false, stretched: false };
+          const metMin = status.completed;
           const metStretch =
-            entry &&
-            metMin &&
-            habit.type !== "boolean" &&
-            habit.stretchTarget > habit.minTarget &&
-            entry.value >= habit.stretchTarget;
+            status.stretched && habit.type !== "boolean";
 
           return (
-            <button
-              key={habit.id}
-              type="button"
-              onClick={() => handleTapHabit(habit)}
-              className={`group flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
-                metStretch
-                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-300"
-                  : metMin
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                  : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-emerald-500/40"
-              }`}
-            >
-              <span
-                className={`flex h-4 w-4 items-center justify-center rounded-md border ${
-                  metMin
-                    ? "border-emerald-500 bg-emerald-500 text-white"
-                    : "border-[var(--border-default)]"
+            <div key={habit.id} className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => handleTapHabit(habit)}
+                className={`group flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
+                  metStretch
+                    ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-300"
+                    : metMin
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
+                    : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-emerald-500/40"
                 }`}
               >
-                {metMin ? (
-                  <Check className="h-3 w-3" />
-                ) : (
-                  <Plus className="h-2.5 w-2.5 text-[var(--text-secondary)]" />
-                )}
-              </span>
+                <span
+                  className={`flex h-4 w-4 items-center justify-center rounded-md border ${
+                    metMin
+                      ? "border-emerald-500 bg-emerald-500 text-white"
+                      : "border-[var(--border-default)]"
+                  }`}
+                >
+                  {metMin ? (
+                    <Check className="h-3 w-3" />
+                  ) : (
+                    <Plus className="h-2.5 w-2.5 text-[var(--text-secondary)]" />
+                  )}
+                </span>
 
-              <span>{habit.title}</span>
+                <span>{habit.title}</span>
+
+                {habit.type !== "boolean" && (
+                  <span className="font-mono-num text-[11px] opacity-80">
+                    {entry?.value ?? 0}/{entry?.minTargetSnapshot ?? habit.minTarget}{" "}
+                    {habit.unit}
+                  </span>
+                )}
+
+                {metStretch && (
+                  <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
+                )}
+              </button>
 
               {habit.type !== "boolean" && (
-                <span className="font-mono-num text-[11px] opacity-80">
-                  {entry?.value ?? 0}/{habit.minTarget} {habit.unit}
-                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    incrementHabitLogValue(todayKey, habit, 1).catch(() => {})
+                  }
+                  aria-label={`Add 1 ${habit.unit} to ${habit.title}`}
+                  className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 font-mono-num text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-emerald-500/40 hover:text-emerald-400"
+                >
+                  +1
+                </button>
               )}
-
-              {metStretch && <Sparkles className="h-3.5 w-3.5 text-emerald-300" />}
-            </button>
+            </div>
           );
         })}
       </div>
 
-      {/* Quantitative Quick Log Dialog */}
       <ModalDialog
         open={loggingHabit !== null}
         onClose={() => setLoggingHabit(null)}

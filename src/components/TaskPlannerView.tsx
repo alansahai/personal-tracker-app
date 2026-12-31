@@ -80,6 +80,8 @@ export function TaskPlannerView() {
         await addTask(payload);
       }
       setEditorOpen(false);
+    } catch {
+      // Global banner shows write failure; keep editor open
     } finally {
       setSaving(false);
     }

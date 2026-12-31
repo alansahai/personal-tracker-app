@@ -8,7 +8,11 @@ import {
   parseLocalDateKey,
   toLocalDateKey,
 } from "@/lib/dates";
-import { computeDayLevel } from "@/lib/scoring";
+import {
+  computeDayLevel,
+  deriveHabitLogStatus,
+  isHabitActiveOnDate,
+} from "@/lib/scoring";
 import { HEATMAP_THEMES } from "@/lib/themes";
 import { ModalDialog } from "./ModalDialog";
 import { Calendar, CheckCircle2, Sparkles } from "lucide-react";
@@ -49,7 +53,6 @@ export function ContributionHeatmap({
   const weeks = useMemo(() => getYearCalendarWeeks(year), [year]);
   const todayKey = toLocalDateKey(new Date());
 
-  // Compute month label positions
   const monthMarkers = useMemo(() => {
     const markers: { label: string; weekIndex: number }[] = [];
     let lastMonth = -1;
@@ -75,7 +78,13 @@ export function ContributionHeatmap({
     return count;
   }, [year, habits, logsByDate]);
 
-  const activeHabits = habits.filter((h) => !h.archived);
+  const selectedDayHabits = useMemo(() => {
+    if (!selectedDate) return [];
+    const dayEntries = logsByDate[selectedDate] || {};
+    return habits.filter(
+      (h) => isHabitActiveOnDate(h, selectedDate) || Boolean(dayEntries[h.id])
+    );
+  }, [selectedDate, habits, logsByDate]);
 
   return (
     <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
@@ -116,7 +125,6 @@ export function ContributionHeatmap({
 
       <div className="heatmap-scroll overflow-x-auto pb-2">
         <div className="inline-block min-w-full">
-          {/* Month headers */}
           <div className="relative mb-1.5 ml-8 h-4 text-[10px] text-[var(--text-secondary)]">
             {monthMarkers.map((m) => (
               <span
@@ -130,7 +138,6 @@ export function ContributionHeatmap({
           </div>
 
           <div className="flex gap-1.5">
-            {/* Weekday labels */}
             <div className="grid grid-rows-7 gap-[3px] pr-1 text-[10px] leading-[11px] text-[var(--text-secondary)]">
               <span className="h-[11px]" />
               <span className="h-[11px]">Mon</span>
@@ -141,7 +148,6 @@ export function ContributionHeatmap({
               <span className="h-[11px]" />
             </div>
 
-            {/* Week columns */}
             <div className="flex gap-[3px]">
               {weeks.map((week, wIdx) => (
                 <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
@@ -189,7 +195,6 @@ export function ContributionHeatmap({
         </div>
       </div>
 
-      {/* Legend */}
       <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
         <span>Minimum = standard · Stretch = max intensity</span>
         <div className="flex items-center gap-1">
@@ -205,7 +210,6 @@ export function ContributionHeatmap({
         </div>
       </div>
 
-      {/* Day Detail Modal */}
       <ModalDialog
         open={selectedDate !== null}
         onClose={() => setSelectedDate(null)}
@@ -217,24 +221,17 @@ export function ContributionHeatmap({
       >
         {selectedDate && (
           <div className="space-y-3">
-            {activeHabits.length === 0 ? (
+            {selectedDayHabits.length === 0 ? (
               <p className="text-sm text-[var(--text-secondary)]">
-                No active habits configured yet.
+                No habits active on {selectedDate}.
               </p>
             ) : (
-              activeHabits.map((habit) => {
-                const entry = logsByDate[selectedDate]?.entries?.[habit.id];
-                const metMin =
-                  entry &&
-                  (habit.type === "boolean"
-                    ? entry.completed
-                    : entry.completed && entry.value >= habit.minTarget);
-                const metStretch =
-                  entry &&
-                  metMin &&
-                  habit.type !== "boolean" &&
-                  habit.stretchTarget > habit.minTarget &&
-                  entry.value >= habit.stretchTarget;
+              selectedDayHabits.map((habit) => {
+                const entry = logsByDate[selectedDate]?.[habit.id];
+                const minSnap = entry?.minTargetSnapshot ?? habit.minTarget;
+                const status = entry
+                  ? deriveHabitLogStatus(entry)
+                  : { completed: false, stretched: false };
 
                 return (
                   <div
@@ -245,7 +242,7 @@ export function ContributionHeatmap({
                       <div className="flex items-center gap-2">
                         <CheckCircle2
                           className={`h-4 w-4 shrink-0 ${
-                            metMin
+                            status.completed
                               ? "text-emerald-400"
                               : "text-[var(--text-secondary)]/40"
                           }`}
@@ -253,7 +250,7 @@ export function ContributionHeatmap({
                         <span className="text-sm font-medium">
                           {habit.title}
                         </span>
-                        {metStretch && (
+                        {status.stretched && habit.type !== "boolean" && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
                             <Sparkles className="h-2.5 w-2.5" />
                             Stretch
@@ -271,22 +268,22 @@ export function ContributionHeatmap({
                       {habit.type === "boolean" ? (
                         <span
                           className={
-                            metMin
+                            status.completed
                               ? "text-emerald-400"
                               : "text-[var(--text-secondary)]"
                           }
                         >
-                          {metMin ? "Done" : "Missed"}
+                          {status.completed ? "Done" : "Missed"}
                         </span>
                       ) : (
                         <span
                           className={
-                            metMin
+                            status.completed
                               ? "text-emerald-400"
                               : "text-[var(--text-secondary)]"
                           }
                         >
-                          {entry?.value ?? 0} / {habit.minTarget} {habit.unit}
+                          {entry?.value ?? 0} / {minSnap} {habit.unit}
                         </span>
                       )}
                     </div>

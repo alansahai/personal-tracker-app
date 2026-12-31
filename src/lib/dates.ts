@@ -1,7 +1,20 @@
 /**
  * Date utilities using local wall-clock YYYY-MM-DD strings
- * to prevent UTC timezone drift when logging daily habits.
+ * and UTC calendar-day arithmetic to avoid timezone/DST drift.
  */
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export function isValidDateKey(key: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+  const [y, m, d] = key.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  return (
+    utc.getUTCFullYear() === y &&
+    utc.getUTCMonth() === m - 1 &&
+    utc.getUTCDate() === d
+  );
+}
 
 export function toLocalDateKey(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -10,14 +23,56 @@ export function toLocalDateKey(date: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/**
+ * Formats a Date into YYYY-MM-DD in an explicit IANA timezone (e.g. "Asia/Kolkata").
+ */
+export function toDateKeyInTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  const lookup: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== "literal") {
+      lookup[part.type] = part.value;
+    }
+  }
+  return `${lookup.year}-${lookup.month}-${lookup.day}`;
+}
+
 export function parseLocalDateKey(key: string): Date {
   const safe = (key || "").split("T")[0];
-  const parts = safe.split("-").map(Number);
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+  if (!isValidDateKey(safe)) {
     return new Date();
   }
-  const [y, m, d] = parts;
-  return new Date(y, (m || 1) - 1, d || 1);
+  const [y, m, d] = safe.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function toUtcDayNumber(key: string): number {
+  const safe = (key || "").split("T")[0];
+  const [y, m, d] = safe.split("-").map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / MS_PER_DAY);
+}
+
+/**
+ * Exact signed difference in calendar days (`toKey - fromKey`), immune to DST.
+ */
+export function diffCalendarDays(fromKey: string, toKey: string): number {
+  return toUtcDayNumber(toKey) - toUtcDayNumber(fromKey);
+}
+
+export function addCalendarDays(key: string, deltaDays: number): string {
+  const safe = (key || "").split("T")[0];
+  const [y, m, d] = safe.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = utc.getUTCFullYear();
+  const mm = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(utc.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
 }
 
 export function formatDisplayDate(key: string): string {
@@ -67,17 +122,20 @@ export function getYearCalendarWeeks(year: number): (string | null)[][] {
   return weeks;
 }
 
-export function getDeadlineStatus(deadline: string): {
+export function getDeadlineStatus(
+  deadline: string,
+  todayKey: string = toLocalDateKey(new Date())
+): {
   label: string;
   urgency: "overdue" | "today" | "soon" | "upcoming";
   daysDiff: number;
 } {
-  const datePart = deadline.split("T")[0];
-  const todayKey = toLocalDateKey(new Date());
-  const target = parseLocalDateKey(datePart);
-  const today = parseLocalDateKey(todayKey);
-  const diffMs = target.getTime() - today.getTime();
-  const daysDiff = Math.round(diffMs / (1000 * 60 * 60 * 24));
+  const datePart = (deadline || "").split("T")[0];
+  if (!isValidDateKey(datePart)) {
+    return { label: "Upcoming", urgency: "upcoming", daysDiff: 0 };
+  }
+
+  const daysDiff = diffCalendarDays(todayKey, datePart);
 
   if (daysDiff < 0) {
     const abs = Math.abs(daysDiff);
