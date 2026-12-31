@@ -2,16 +2,140 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Lock user profile doc AND all subcollections (habits, logs, tasks) to Alan
-    match /users/{userId} {
-      allow read, write: if request.auth != null
+    function isOwner(userId) {
+      return request.auth != null
         && request.auth.uid == userId
-        && request.auth.token.email.lower() == 'alansahai123@gmail.com';
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'alansahai123@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
 
-      match /{document=**} {
-        allow read, write: if request.auth != null
-          && request.auth.uid == userId
-          && request.auth.token.email.lower() == 'alansahai123@gmail.com';
+    function isDateKey(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isIsoString(val) {
+      return val is string && val.size() >= 10 && val.size() <= 64;
+    }
+
+    function isValidProfile(d) {
+      return d.displayName is string
+        && d.displayName.size() >= 1
+        && d.displayName.size() <= 80
+        && d.handle is string
+        && d.handle.size() >= 1
+        && d.handle.size() <= 50
+        && d.motto is string
+        && d.motto.size() <= 300
+        && d.heatmapTheme in ['github-green', 'ocean-blue', 'amber-fire']
+        && d.colorMode in ['dark', 'light', 'system']
+        && d.targetYear is int
+        && d.targetYear >= 2020
+        && d.targetYear <= 2100
+        && isIsoString(d.createdAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2))
+        && (!('lastMigratedAt' in d) || isIsoString(d.lastMigratedAt));
+    }
+
+    function isValidHabit(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 120
+        && d.description is string
+        && d.description.size() <= 500
+        && d.type in ['boolean', 'count', 'duration']
+        && d.unit is string
+        && d.unit.size() >= 1
+        && d.unit.size() <= 30
+        && d.minTarget is number
+        && d.minTarget >= 1
+        && d.minTarget <= 100000
+        && d.stretchTarget is number
+        && d.stretchTarget >= d.minTarget
+        && d.stretchTarget <= 100000
+        && d.pinned is bool
+        && d.archived is bool
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2))
+        && (!('startDate' in d) || isDateKey(d.startDate))
+        && (!('archivedAt' in d) || d.archivedAt == null || isDateKey(d.archivedAt));
+    }
+
+    function isValidHabitLog(logId, d) {
+      return d.schemaVersion == 2
+        && d.habitId is string
+        && d.habitId.size() >= 1
+        && d.habitId.size() <= 128
+        && isDateKey(d.date)
+        && logId == d.date + '__' + d.habitId
+        && d.habitType in ['boolean', 'count', 'duration']
+        && d.value is number
+        && d.value >= 0
+        && d.value <= 100000
+        && d.minTargetSnapshot is number
+        && d.minTargetSnapshot >= 1
+        && d.minTargetSnapshot <= 100000
+        && d.stretchTargetSnapshot is number
+        && d.stretchTargetSnapshot >= d.minTargetSnapshot
+        && d.stretchTargetSnapshot <= 100000
+        && (!('note' in d) || (d.note is string && d.note.size() <= 1000))
+        && !('completed' in d)
+        && isIsoString(d.updatedAt);
+    }
+
+    function isValidTask(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 200
+        && d.description is string
+        && d.description.size() <= 2000
+        && d.priority in ['high', 'medium', 'low']
+        && d.tag is string
+        && d.tag.size() >= 1
+        && d.tag.size() <= 50
+        && d.deadline is string
+        && d.deadline.matches('^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$')
+        && d.completed is bool
+        && (d.completedAt == null || isIsoString(d.completedAt))
+        && isIsoString(d.createdAt)
+        && (!('completedDate' in d) || d.completedDate == null || isDateKey(d.completedDate))
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    // Explicit per-collection rules (no recursive {document=**} allow rule)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidProfile(request.resource.data);
+      allow delete: if false;
+
+      match /habits/{habitId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidHabit(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /habitLogs/{logId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidHabitLog(logId, request.resource.data);
+        allow delete: if false;
+      }
+
+      // Legacy V1 logs collection is permanently read-only (never writable or deletable)
+      match /logs/{dateKey} {
+        allow read: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTask(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /migrations/{migrationId} {
+        allow read, create, update: if isOwner(userId);
+        allow delete: if false;
       }
     }
   }
