@@ -20,7 +20,9 @@ import {
 export function DashboardView({
   onNavigate,
 }: {
-  onNavigate: (tab: "dashboard" | "habits" | "tasks" | "settings") => void;
+  onNavigate: (
+    tab: "today" | "dashboard" | "habits" | "tasks" | "settings"
+  ) => void;
 }) {
   const {
     profile,

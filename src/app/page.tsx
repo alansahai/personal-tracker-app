@@ -5,6 +5,7 @@ import { AuthGate } from "@/components/AuthGate";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { NotificationBar } from "@/components/NotificationBar";
 import { DashboardView } from "@/components/DashboardView";
+import { TodayView } from "@/components/TodayView";
 import { HabitTrackerView } from "@/components/HabitTrackerView";
 import { TaskPlannerView } from "@/components/TaskPlannerView";
 import { SettingsView } from "@/components/SettingsView";
@@ -20,12 +21,14 @@ import {
   ListTodo,
   RefreshCw,
   Settings,
+  SunMedium,
   X,
 } from "lucide-react";
 
-type TabId = "dashboard" | "habits" | "tasks" | "settings";
+type TabId = "today" | "dashboard" | "habits" | "tasks" | "settings";
 
 const NAV_ITEMS: { id: TabId; label: string; Icon: React.ElementType }[] = [
+  { id: "today", label: "Today", Icon: SunMedium },
   { id: "dashboard", label: "Portfolio", Icon: LayoutDashboard },
   { id: "habits", label: "Habits", Icon: CalendarCheck2 },
   { id: "tasks", label: "Planner", Icon: ListTodo },
@@ -33,7 +36,7 @@ const NAV_ITEMS: { id: TabId; label: string; Icon: React.ElementType }[] = [
 ];
 
 function AppShell() {
-  const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+  const [activeTab, setActiveTab] = useState<TabId>("today");
   const {
     dataLoading,
     dataError,
@@ -158,6 +161,9 @@ function AppShell() {
           </div>
         ) : (
           <ErrorBoundary label={NAV_ITEMS.find((n) => n.id === activeTab)?.label}>
+            {activeTab === "today" && (
+              <TodayView onNavigate={setActiveTab} />
+            )}
             {activeTab === "dashboard" && (
               <DashboardView onNavigate={setActiveTab} />
             )}
@@ -172,7 +178,7 @@ function AppShell() {
 
       <nav
         aria-label="Mobile Navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[var(--border-default)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[var(--border-default)] bg-[var(--bg-surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
       >
         {NAV_ITEMS.map(({ id, label, Icon }) => {
           const active = activeTab === id;
