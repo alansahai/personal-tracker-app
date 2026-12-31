@@ -13,12 +13,14 @@ import { GoalsView } from "@/components/GoalsView";
 import { SettingsView } from "@/components/SettingsView";
 import { UndoToast } from "@/components/UndoToast";
 import { FocusTimerBanner } from "@/components/FocusTimerBanner";
+import { CommandPalette } from "@/components/CommandPalette";
 import { useTracker } from "@/context/TrackerContext";
 import {
   AlertCircle,
   CalendarCheck2,
   Cloud,
   CloudOff,
+  Command,
   Flame,
   LayoutDashboard,
   ListTodo,
@@ -42,6 +44,7 @@ const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.id !== "settings");
 
 function AppShell() {
   const [activeTab, setActiveTab] = useState<AppTabId>("today");
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const {
     dataLoading,
     dataError,
@@ -136,6 +139,20 @@ function AppShell() {
               })}
             </nav>
 
+            {/* Quick Add / Command Palette button (desktop + mobile) */}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open command palette and quick add"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:border-emerald-500/40 hover:text-[var(--text-primary)]"
+            >
+              <Command className="h-3.5 w-3.5 text-[var(--tone-green)]" />
+              <span className="sm:hidden">Quick</span>
+              <span className="hidden font-mono-num text-[11px] sm:inline">
+                Ctrl+K
+              </span>
+            </button>
+
             {/* Mobile settings button so 5-tab bottom bar remains spacious at 360px */}
             <button
               type="button"
@@ -196,6 +213,13 @@ function AppShell() {
           </ErrorBoundary>
         )}
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpen={() => setPaletteOpen(true)}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={setActiveTab}
+      />
 
       <UndoToast />
 

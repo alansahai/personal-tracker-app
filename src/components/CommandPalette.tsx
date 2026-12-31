@@ -1,0 +1,719 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useTracker } from "@/context/TrackerContext";
+import { AppTabId, HabitType, TaskPriority } from "@/types/tracker";
+import { toLocalDateKey } from "@/lib/dates";
+import { deriveHabitLogStatus, isHabitDueOnDate } from "@/lib/scoring";
+import { startFocusSession } from "./FocusTimerBanner";
+import {
+  ArrowRight,
+  CalendarCheck2,
+  Check,
+  CheckCircle2,
+  Command,
+  LayoutDashboard,
+  ListTodo,
+  Plus,
+  Search,
+  Settings,
+  SunMedium,
+  Target,
+  Timer,
+  X,
+} from "lucide-react";
+
+interface PaletteItem {
+  id: string;
+  group: "Quick Add" | "Navigate" | "Today's Habits" | "Focus Timer";
+  label: string;
+  hint?: string;
+  Icon: React.ElementType;
+  keywords: string;
+  run: () => void | Promise<void>;
+}
+
+type PaletteMode = "search" | "add-task" | "add-habit";
+
+export function CommandPalette({
+  open,
+  onOpen,
+  onClose,
+  onNavigate,
+}: {
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  onNavigate: (tab: AppTabId) => void;
+}) {
+  const {
+    habits,
+    logsByDate,
+    tasks,
+    setHabitLogValue,
+    incrementHabitLogValue,
+    addTask,
+    addHabit,
+  } = useTracker();
+
+  const [mode, setMode] = useState<PaletteMode>("search");
+  const [queryText, setQueryText] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Quick Add Task state
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskPriority, setTaskPriority] = useState<TaskPriority>("high");
+  const [taskDeadline, setTaskDeadline] = useState(() =>
+    toLocalDateKey(new Date())
+  );
+  const [taskTag, setTaskTag] = useState("Personal");
+
+  // Quick Add Habit state
+  const [habitTitle, setHabitTitle] = useState("");
+  const [habitType, setHabitType] = useState<HabitType>("boolean");
+  const [habitMin, setHabitMin] = useState("1");
+  const [habitUnit, setHabitUnit] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Global Ctrl/Cmd + K listener
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (open) {
+          onClose();
+        } else {
+          onOpen();
+        }
+      } else if (e.key === "Escape" && open) {
+        e.preventDefault();
+        if (mode !== "search") {
+          setMode("search");
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, mode, onOpen, onClose]);
+
+  // Reset modal state on open
+  useEffect(() => {
+    if (open) {
+      setMode("search");
+      setQueryText("");
+      setActiveIdx(0);
+      setTaskTitle("");
+      setTaskDeadline(toLocalDateKey(new Date()));
+      setHabitTitle("");
+      setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [open]);
+
+  const todayKey = toLocalDateKey(new Date());
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const list: PaletteItem[] = [
+      {
+        id: "quick-add-task",
+        group: "Quick Add",
+        label: "Quick Add Deadline / Task",
+        hint: "New task",
+        Icon: Plus,
+        keywords: "add task deadline todo reminder create new",
+        run: () => {
+          setTaskTitle(queryText.trim());
+          setMode("add-task");
+        },
+      },
+      {
+        id: "quick-add-habit",
+        group: "Quick Add",
+        label: "Quick Add Habit",
+        hint: "New habit",
+        Icon: Plus,
+        keywords: "add habit goal daily track create new",
+        run: () => {
+          setHabitTitle(queryText.trim());
+          setMode("add-habit");
+        },
+      },
+      {
+        id: "nav-today",
+        group: "Navigate",
+        label: "Go to Today",
+        hint: "Daily hub",
+        Icon: SunMedium,
+        keywords: "today home daily",
+        run: () => {
+          onNavigate("today");
+          onClose();
+        },
+      },
+      {
+        id: "nav-dashboard",
+        group: "Navigate",
+        label: "Go to Portfolio & Heatmap",
+        hint: "Dashboard",
+        Icon: LayoutDashboard,
+        keywords: "portfolio dashboard heatmap stats weekly review",
+        run: () => {
+          onNavigate("dashboard");
+          onClose();
+        },
+      },
+      {
+        id: "nav-habits",
+        group: "Navigate",
+        label: "Go to Habits",
+        hint: "Habits",
+        Icon: CalendarCheck2,
+        keywords: "habits log archive edit",
+        run: () => {
+          onNavigate("habits");
+          onClose();
+        },
+      },
+      {
+        id: "nav-tasks",
+        group: "Navigate",
+        label: "Go to Task Planner",
+        hint: "Planner",
+        Icon: ListTodo,
+        keywords: "tasks planner deadlines calendar ics",
+        run: () => {
+          onNavigate("tasks");
+          onClose();
+        },
+      },
+      {
+        id: "nav-goals",
+        group: "Navigate",
+        label: "Go to Goals & Milestones",
+        hint: "Goals",
+        Icon: Target,
+        keywords: "goals milestones quarterly annual okr",
+        run: () => {
+          onNavigate("goals");
+          onClose();
+        },
+      },
+      {
+        id: "nav-settings",
+        group: "Navigate",
+        label: "Go to Settings & Backup",
+        hint: "Settings",
+        Icon: Settings,
+        keywords: "settings backup export theme pwa install",
+        run: () => {
+          onNavigate("settings");
+          onClose();
+        },
+      },
+    ];
+
+    const todayEntries = logsByDate[todayKey] || {};
+    for (const h of habits) {
+      if (h.archived || !isHabitDueOnDate(h, todayKey, logsByDate)) continue;
+      const log = todayEntries[h.id];
+      const done = Boolean(log && deriveHabitLogStatus(log).completed);
+      list.push({
+        id: `habit-log-${h.id}`,
+        group: "Today's Habits",
+        label:
+          h.type === "boolean"
+            ? `${done ? "Uncheck" : "Complete"}: ${h.title}`
+            : `+1 ${h.unit || "unit"}: ${h.title} (${log?.value ?? 0}/${h.minTarget})`,
+        hint: done ? "Done" : "Log today",
+        Icon: CheckCircle2,
+        keywords: `habit log toggle today ${h.title}`,
+        run: async () => {
+          if (h.type === "boolean") {
+            await setHabitLogValue(todayKey, h, done ? 0 : 1);
+          } else {
+            await incrementHabitLogValue(todayKey, h, 1);
+          }
+          onClose();
+        },
+      });
+
+      if (h.type === "duration") {
+        list.push({
+          id: `focus-habit-${h.id}`,
+          group: "Focus Timer",
+          label: `Start ${h.minTarget}m Focus: ${h.title}`,
+          hint: "Focus timer",
+          Icon: Timer,
+          keywords: `focus timer pomodoro minutes ${h.title}`,
+          run: () => {
+            startFocusSession({
+              targetType: "habit",
+              targetId: h.id,
+              targetTitle: h.title,
+              targetDateKey: todayKey,
+              minutes: Math.max(1, h.minTarget),
+            });
+            onClose();
+          },
+        });
+      }
+    }
+
+    for (const t of tasks.filter((x) => !x.completed).slice(0, 6)) {
+      list.push({
+        id: `focus-task-${t.id}`,
+        group: "Focus Timer",
+        label: `Focus 25m on "${t.title}"`,
+        hint: "Task timer",
+        Icon: Timer,
+        keywords: `focus timer task ${t.title} ${t.tag}`,
+        run: () => {
+          startFocusSession({
+            targetType: "task",
+            targetId: t.id,
+            targetTitle: t.title,
+            targetDateKey: todayKey,
+            minutes: 25,
+          });
+          onClose();
+        },
+      });
+    }
+
+    return list;
+  }, [
+    habits,
+    logsByDate,
+    tasks,
+    todayKey,
+    queryText,
+    onNavigate,
+    onClose,
+    setHabitLogValue,
+    incrementHabitLogValue,
+  ]);
+
+  const filteredItems = useMemo(() => {
+    const q = queryText.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q) ||
+        item.keywords.toLowerCase().includes(q)
+    );
+  }, [items, queryText]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [queryText, filteredItems.length]);
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filteredItems.length > 0) {
+        setActiveIdx((prev) => (prev + 1) % filteredItems.length);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filteredItems.length > 0) {
+        setActiveIdx(
+          (prev) => (prev - 1 + filteredItems.length) % filteredItems.length
+        );
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const target = filteredItems[activeIdx];
+      if (target) {
+        target.run();
+      }
+    }
+  };
+
+  const handleQuickAddTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = taskTitle.trim();
+    if (!clean) return;
+    setSubmitting(true);
+    try {
+      await addTask({
+        title: clean,
+        description: "",
+        priority: taskPriority,
+        tag: taskTag.trim() || "Personal",
+        deadline: taskDeadline || todayKey,
+        recurrence: "none",
+        snoozedUntil: null,
+        subtasks: [],
+      });
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickAddHabit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = habitTitle.trim();
+    if (!clean) return;
+    const min = Math.max(1, Number(habitMin) || 1);
+    setSubmitting(true);
+    try {
+      await addHabit({
+        title: clean,
+        description: "",
+        type: habitType,
+        unit:
+          habitType === "boolean"
+            ? ""
+            : habitUnit.trim() || (habitType === "duration" ? "min" : "units"),
+        minTarget: habitType === "boolean" ? 1 : min,
+        stretchTarget: habitType === "boolean" ? 1 : Math.max(min, min * 2),
+        startDate: todayKey,
+        schedule: { kind: "daily" },
+        pinned: true,
+      });
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-3 pt-16 backdrop-blur-sm sm:pt-24"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette and quick add"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl">
+        {/* Top Header / Search Input */}
+        <div className="flex items-center gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5">
+          {mode === "search" ? (
+            <>
+              <Search className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={queryText}
+                onChange={(e) => setQueryText(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Type a command, habit, or jump to view..."
+                aria-label="Search commands and quick actions"
+                className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
+              />
+            </>
+          ) : (
+            <div className="flex w-full items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Command className="h-4 w-4 text-[var(--tone-green)]" />
+                {mode === "add-task"
+                  ? "Quick Add Task"
+                  : "Quick Add Daily Habit"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMode("search")}
+                className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                Back to search
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close command palette"
+            className="rounded-lg p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {mode === "search" && (
+          <div className="max-h-80 overflow-y-auto p-2">
+            {filteredItems.length === 0 ? (
+              <div className="space-y-3 p-4 text-center text-xs text-[var(--text-secondary)]">
+                <p>No matching command for &ldquo;{queryText}&rdquo;.</p>
+                <div className="flex justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTaskTitle(queryText.trim());
+                      setMode("add-task");
+                    }}
+                    className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+                  >
+                    + Add Task &ldquo;{queryText.trim()}&rdquo;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHabitTitle(queryText.trim());
+                      setMode("add-habit");
+                    }}
+                    className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+                  >
+                    + Add Habit &ldquo;{queryText.trim()}&rdquo;
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <ul role="listbox" aria-label="Command options" className="space-y-1">
+                {filteredItems.map((item, idx) => {
+                  const active = idx === activeIdx;
+                  const Icon = item.Icon;
+                  return (
+                    <li
+                      key={item.id}
+                      role="option"
+                      aria-selected={active}
+                    >
+                      <button
+                        type="button"
+                        onMouseEnter={() => setActiveIdx(idx)}
+                        onClick={() => item.run()}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition ${
+                          active
+                            ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                            : "text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              active
+                                ? "text-[var(--tone-green)]"
+                                : "text-[var(--text-secondary)]"
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <span className="block truncate font-medium text-[var(--text-primary)]">
+                              {item.label}
+                            </span>
+                            <span className="text-[10px] text-[var(--text-secondary)]">
+                              {item.group}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-[var(--text-secondary)]">
+                          {item.hint}
+                          <ArrowRight className="h-3 w-3" />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {mode === "add-task" && (
+          <form onSubmit={handleQuickAddTask} className="space-y-3 p-4">
+            <div>
+              <label
+                htmlFor="qa-task-title"
+                className="block text-xs font-semibold text-[var(--text-secondary)]"
+              >
+                Task Title *
+              </label>
+              <input
+                id="qa-task-title"
+                type="text"
+                autoFocus
+                required
+                value={taskTitle}
+                onChange={(e) => setTaskTitle(e.target.value)}
+                placeholder="e.g. Deploy portfolio update"
+                className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label
+                  htmlFor="qa-task-priority"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Priority
+                </label>
+                <select
+                  id="qa-task-priority"
+                  value={taskPriority}
+                  onChange={(e) =>
+                    setTaskPriority(e.target.value as TaskPriority)
+                  }
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="qa-task-deadline"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Deadline
+                </label>
+                <input
+                  id="qa-task-deadline"
+                  type="date"
+                  value={taskDeadline}
+                  onChange={(e) => setTaskDeadline(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="qa-task-tag"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Tag
+                </label>
+                <input
+                  id="qa-task-tag"
+                  type="text"
+                  value={taskTag}
+                  onChange={(e) => setTaskTag(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode("search")}
+                className="rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {submitting ? "Adding..." : "Add Task"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === "add-habit" && (
+          <form onSubmit={handleQuickAddHabit} className="space-y-3 p-4">
+            <div>
+              <label
+                htmlFor="qa-habit-title"
+                className="block text-xs font-semibold text-[var(--text-secondary)]"
+              >
+                Habit Name *
+              </label>
+              <input
+                id="qa-habit-title"
+                type="text"
+                autoFocus
+                required
+                value={habitTitle}
+                onChange={(e) => setHabitTitle(e.target.value)}
+                placeholder="e.g. Read 5 pages"
+                className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label
+                  htmlFor="qa-habit-type"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Type
+                </label>
+                <select
+                  id="qa-habit-type"
+                  value={habitType}
+                  onChange={(e) => setHabitType(e.target.value as HabitType)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="boolean">Yes / No</option>
+                  <option value="count">Count</option>
+                  <option value="duration">Minutes</option>
+                </select>
+              </div>
+              {habitType !== "boolean" && (
+                <>
+                  <div>
+                    <label
+                      htmlFor="qa-habit-min"
+                      className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                    >
+                      Min Target
+                    </label>
+                    <input
+                      id="qa-habit-min"
+                      type="number"
+                      min={1}
+                      value={habitMin}
+                      onChange={(e) => setHabitMin(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="qa-habit-unit"
+                      className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                    >
+                      Unit
+                    </label>
+                    <input
+                      id="qa-habit-unit"
+                      type="text"
+                      value={habitUnit}
+                      onChange={(e) => setHabitUnit(e.target.value)}
+                      placeholder={habitType === "duration" ? "min" : "pages"}
+                      className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode("search")}
+                className="rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {submitting ? "Adding..." : "Add Habit"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="flex items-center justify-between border-t border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-[10px] text-[var(--text-secondary)]">
+          <span>↑↓ Navigate · ↵ Select · Esc Close</span>
+          <span className="font-mono-num">Ctrl/Cmd + K</span>
+        </div>
+      </div>
+    </div>
+  );
+}
