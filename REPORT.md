@@ -35,7 +35,7 @@ Status: Local implementation and unit verification complete; **no git push, bran
   - Bounded `habitLogs` and `dayNotes` listeners to `[${selectedYear - 1}-12-01, ${selectedYear}-12-31]` so Firestore reads stay capped across years while preserving Dec–Jan streak boundaries.
 - **Reliability & CI (`src/components/ErrorBoundary.tsx`, `src/app/error.tsx`, `src/app/global-error.tsx`, `.github/workflows/ci.yml`)**:
   - Added React Error Boundaries around each view + root/global error routes and loading skeletons (`src/app/page.tsx`).
-  - Added GitHub Actions workflow running `eslint`, `tsc --noEmit`, `vitest`, emulator build, and `test:emulator` (with Temurin JDK 21 on CI).
+  - Added GitHub Actions workflow running `eslint`, `tsc --noEmit`, `vitest`, emulator build, and `test:emulator` (with Temurin JDK 25 on CI for `firebase-tools` `16.0.1`).
 
 ### Phase 3 — Daily Use
 - **Flexible Schedules & Bounded Rest Days (`src/lib/scoring.ts`, `src/components/HabitTrackerView.tsx`, `src/components/QuickLogBar.tsx`, `src/components/ContributionHeatmap.tsx`)**:
@@ -68,12 +68,12 @@ Status: Local implementation and unit verification complete; **no git push, bran
 ### Partly Done
 - **Browser UI Verification**:
   - Verified `http://localhost:3100` (started strictly with `NEXT_PUBLIC_USE_EMULATOR=true` and `NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-personal-tracker`) across desktop `1280x800` and mobile `360x800`, plus `/manifest.json` (`200 OK`), zero console errors, zero failed network requests, zero horizontal overflow, and zero live Firebase network traffic.
-  - Because Google OAuth sign-in against live Firebase is prohibited locally and local Auth/Firestore Emulators require JDK 21, post-auth interactive tabs (`Today`, `Portfolio`, `Habits`, `Planner`, `Goals`, `Settings`) are verified by TypeScript/unit tests/production build rather than a live signed-in browser click-through.
+  - Because Google OAuth sign-in against live Firebase is prohibited locally and local Auth/Firestore Emulators require JDK 25+ (`firebase-tools` `16.0.1`), post-auth interactive tabs (`Today`, `Portfolio`, `Habits`, `Planner`, `Goals`, `Settings`) are verified by TypeScript/unit tests/production build rather than a live signed-in browser click-through.
 
 ### Not Done / Blocked
 - **Firestore Emulator Rules & Integration Suite (`npm run test:emulator`)**:
   - **Status**: `NOT RUN` (see [BLOCKED.md](file:///d:/SRIT/ALAN'S%20PERSONAL%20TRACKER/BLOCKED.md)).
-  - **Reason**: Java / JDK 21+ is not installed on this Windows machine (`Could not spawn java -version`).
+  - **Reason**: `firebase-tools` `16.0.1` requires Java / JDK 25+ (`firebase-tools no longer supports Java version before 25`). Only JDK 21 (`EclipseAdoptium` `21.0.13.1`) was installed on the machine.
   - **Coverage written**: Full security rules, legacy V1 doc compatibility, `logs/` freeze, migration idempotency, backup restore round-trip, rollback copy, and Phase 2–4 collections (`restDays`, `yearSummaries`, `goals`, `weeklyReviews`, `dayNotes`) are written in `tests/emulator.rules.test.ts` and typechecked cleanly.
 - **Web Push Backend Scheduler**: Intentionally **not implemented** per instructions (`docs/web-push-options.md` only).
 - **Live Push / Merge / Deploy / Rules Publish / Migration**: Intentionally **not executed** per hard safety limits.
@@ -94,18 +94,20 @@ Latest verification run executed on branch `feat/phase-1-data-integrity` with `N
 - **Lint (`npm run lint`)**: Passed (`eslint .`, 0 errors/warnings).
 - **Type Check (`npm exec tsc -- --noEmit`)**: Passed (0 errors).
 - **Production Build (`npm run build`)**: Passed (static routes `/` and `/_not-found` built cleanly).
-- **Emulator Security Rules (`npm run test:emulator`)**: **NOT RUN** (missing JDK 21 on Windows host).
+- **Emulator Security Rules (`npm run test:emulator`)**: **NOT RUN** (`firebase-tools` `16.0.1` requires JDK 25+; only JDK 21 installed on Windows host).
 
 ---
 
 ## 4. Manual Steps for You
 
-1. **Install JDK 21+ (if running emulator tests locally)** and run `npm run test:emulator`:
+1. **Install JDK 25+ (if running emulator tests locally)**, reopen PowerShell (or refresh `PATH`), and run `npm run test:emulator`:
    ```powershell
-   winget install EclipseAdoptium.Temurin.21.JDK
+   winget install EclipseAdoptium.Temurin.25.JDK
+   $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
+   java -version
    npm run test:emulator
    ```
-   *(GitHub Actions `.github/workflows/ci.yml` already installs Temurin 21 and runs `npm run test:emulator` automatically on push.)*
+   *(GitHub Actions `.github/workflows/ci.yml` installs Temurin 25 and runs `npm run test:emulator` automatically on push.)*
 2. **Disable Email/Password Sign-In in Firebase Console**:
    - Open Firebase Console -> **Authentication -> Sign-in method** -> Disable **Email/Password** (keep only **Google** enabled).
 3. **Confirm Authorized OAuth Domains**:
