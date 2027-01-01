@@ -1,17 +1,27 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
 import {
+  addCalendarDays,
   formatDisplayDate,
   getYearCalendarWeeks,
   parseLocalDateKey,
   toLocalDateKey,
 } from "@/lib/dates";
-import { computeDayLevel } from "@/lib/scoring";
-import { HEATMAP_THEMES } from "@/lib/themes";
+import {
+  computeDayLevel,
+  deriveHabitLogStatus,
+  isHabitActiveOnDate,
+} from "@/lib/scoring";
+import {
+  HEATMAP_LEVEL_DEFINITIONS,
+  HEATMAP_THEMES,
+} from "@/lib/themes";
+import { MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
-import { Calendar, CheckCircle2, Sparkles } from "lucide-react";
+import { DailyJournalEditor } from "./DailyJournalEditor";
+import { Calendar, CheckCircle2, MoonStar, Sparkles } from "lucide-react";
 
 const MONTHS = [
   "Jan",
@@ -35,21 +45,33 @@ export function ContributionHeatmap({
   year: number;
   onYearChange: (y: number) => void;
 }) {
-  const { habits, logsByDate, profile } = useTracker();
+  const {
+    habits,
+    logsByDate,
+    restDays,
+    restDaysByDate,
+    dayNotes,
+    toggleRestDay,
+    profile,
+    availableYears,
+  } = useTracker();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [hoveredInfo, setHoveredInfo] = useState<{
     dateKey: string;
+    level: number;
     completed: number;
     total: number;
     stretch: number;
+    isRestDay: boolean;
+    hasJournal: boolean;
   } | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const theme =
     HEATMAP_THEMES[profile.heatmapTheme] || HEATMAP_THEMES["github-green"];
   const weeks = useMemo(() => getYearCalendarWeeks(year), [year]);
   const todayKey = toLocalDateKey(new Date());
 
-  // Compute month label positions
   const monthMarkers = useMemo(() => {
     const markers: { label: string; weekIndex: number }[] = [];
     let lastMonth = -1;
@@ -70,12 +92,41 @@ export function ContributionHeatmap({
     const prefix = `${year}-`;
     for (const dk of Object.keys(logsByDate)) {
       if (!dk.startsWith(prefix)) continue;
-      count += computeDayLevel(dk, habits, logsByDate).completedCount;
+      count += computeDayLevel(dk, habits, logsByDate, restDaysByDate)
+        .completedCount;
     }
     return count;
-  }, [year, habits, logsByDate]);
+  }, [year, habits, logsByDate, restDaysByDate]);
 
-  const activeHabits = habits.filter((h) => !h.archived);
+  const selectedDayHabits = useMemo(() => {
+    if (!selectedDate) return [];
+    const dayEntries = logsByDate[selectedDate] || {};
+    return habits.filter(
+      (h) => isHabitActiveOnDate(h, selectedDate) || Boolean(dayEntries[h.id])
+    );
+  }, [selectedDate, habits, logsByDate]);
+
+  const handleCellKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    dateKey: string
+  ) => {
+    let delta = 0;
+    if (e.key === "ArrowLeft") delta = -7;
+    else if (e.key === "ArrowRight") delta = 7;
+    else if (e.key === "ArrowUp") delta = -1;
+    else if (e.key === "ArrowDown") delta = 1;
+    if (delta === 0) return;
+    e.preventDefault();
+    const targetKey = addCalendarDays(dateKey, delta);
+    const btn = gridRef.current?.querySelector<HTMLButtonElement>(
+      `button[data-hm-date="${targetKey}"]`
+    );
+    btn?.focus();
+  };
+
+  const selectedMonthRestCount = selectedDate
+    ? restDays.filter((r) => r.date.startsWith(selectedDate.slice(0, 7))).length
+    : 0;
 
   return (
     <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
@@ -87,17 +138,19 @@ export function ContributionHeatmap({
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">
             {hoveredInfo
-              ? `${formatDisplayDate(hoveredInfo.dateKey)}: ${hoveredInfo.completed}/${hoveredInfo.total} habits${
+              ? `${formatDisplayDate(hoveredInfo.dateKey)} · Level ${hoveredInfo.level}${
+                  hoveredInfo.isRestDay ? " (Rest Day)" : ""
+                }: ${hoveredInfo.completed}/${hoveredInfo.total} due habits${
                   hoveredInfo.stretch > 0
                     ? ` · ${hoveredInfo.stretch} stretch`
                     : ""
-                }`
-              : "Tap any square to inspect that day's log"}
+                }${hoveredInfo.hasJournal ? " · Journal" : ""}`
+              : "Tap or arrow-navigate any square to inspect that day's log & journal"}
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          {[2026, 2027].map((y) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {availableYears.map((y) => (
             <button
               key={y}
               type="button"
@@ -114,9 +167,8 @@ export function ContributionHeatmap({
         </div>
       </div>
 
-      <div className="heatmap-scroll overflow-x-auto pb-2">
+      <div ref={gridRef} className="heatmap-scroll overflow-x-auto pb-2">
         <div className="inline-block min-w-full">
-          {/* Month headers */}
           <div className="relative mb-1.5 ml-8 h-4 text-[10px] text-[var(--text-secondary)]">
             {monthMarkers.map((m) => (
               <span
@@ -129,8 +181,7 @@ export function ContributionHeatmap({
             ))}
           </div>
 
-          <div className="flex gap-1.5">
-            {/* Weekday labels */}
+          <div className="flex gap-1.5" role="grid" aria-label={`${year} habit contribution grid`}>
             <div className="grid grid-rows-7 gap-[3px] pr-1 text-[10px] leading-[11px] text-[var(--text-secondary)]">
               <span className="h-[11px]" />
               <span className="h-[11px]">Mon</span>
@@ -141,7 +192,6 @@ export function ContributionHeatmap({
               <span className="h-[11px]" />
             </div>
 
-            {/* Week columns */}
             <div className="flex gap-[3px]">
               {weeks.map((week, wIdx) => (
                 <div key={wIdx} className="grid grid-rows-7 gap-[3px]">
@@ -154,32 +204,62 @@ export function ContributionHeatmap({
                         />
                       );
                     }
-                    const stats = computeDayLevel(dateKey, habits, logsByDate);
+                    const stats = computeDayLevel(
+                      dateKey,
+                      habits,
+                      logsByDate,
+                      restDaysByDate
+                    );
                     const isToday = dateKey === todayKey;
-                    const bg = theme.levels[stats.level];
+                    const hasJournal = Boolean(dayNotes[dateKey]);
+                    const bg = stats.isRestDay
+                      ? "var(--hm-rest)"
+                      : theme.levels[stats.level];
 
                     return (
                       <button
                         key={dateKey}
                         type="button"
+                        data-hm-date={dateKey}
                         onClick={() => setSelectedDate(dateKey)}
+                        onKeyDown={(e) => handleCellKeyDown(e, dateKey)}
                         onMouseEnter={() =>
                           setHoveredInfo({
                             dateKey,
+                            level: stats.level,
                             completed: stats.completedCount,
                             total: stats.totalActive,
                             stretch: stats.stretchCount,
+                            isRestDay: stats.isRestDay,
+                            hasJournal,
                           })
                         }
                         onMouseLeave={() => setHoveredInfo(null)}
-                        aria-label={`${formatDisplayDate(dateKey)}: ${stats.completedCount} of ${stats.totalActive} habits`}
-                        className={`h-[11px] w-[11px] rounded-[2px] border transition-transform hover:scale-125 ${
+                        aria-label={`${formatDisplayDate(dateKey)}: Level ${stats.level}${
+                          stats.isRestDay ? ", Rest Day" : ""
+                        }${hasJournal ? ", Journal note" : ""}, ${stats.completedCount} of ${stats.totalActive} due habits`}
+                        className={`relative flex h-[11px] w-[11px] items-center justify-center rounded-[2px] border text-[7px] font-bold transition-transform hover:scale-125 focus-visible:outline-2 focus-visible:outline-[var(--tone-sky)] ${
                           isToday
-                            ? "border-[var(--text-primary)] ring-1 ring-emerald-400/60"
-                            : "border-[var(--border-muted)]/60"
+                            ? "border-[var(--text-primary)] ring-1 ring-[var(--tone-green)]"
+                            : stats.isRestDay
+                            ? "border-[var(--hm-rest-border)] text-[var(--hm-rest-border)]"
+                            : hasJournal
+                            ? "border-[var(--tone-sky)]"
+                            : stats.level === 4
+                            ? "border-[var(--text-primary)]/40"
+                            : "border-[var(--border-muted)]/80"
                         }`}
                         style={{ backgroundColor: bg }}
-                      />
+                      >
+                        {stats.isRestDay ? (
+                          <span aria-hidden="true">R</span>
+                        ) : stats.level === 4 ? (
+                          <span
+                            aria-hidden="true"
+                            className="h-[3px] w-[3px] rounded-full bg-white/85"
+                          />
+                        ) : null}
+                      </button>
                     );
                   })}
                 </div>
@@ -189,23 +269,48 @@ export function ContributionHeatmap({
         </div>
       </div>
 
-      {/* Legend */}
-      <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
-        <span>Minimum = standard · Stretch = max intensity</span>
-        <div className="flex items-center gap-1">
-          <span>Less</span>
-          {theme.levels.map((color, idx) => (
+      {/* Explicit Level 0-4 Legend (with non-color cues) */}
+      <div className="mt-3 space-y-2 border-t border-[var(--border-muted)] pt-3 text-[11px] text-[var(--text-secondary)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {HEATMAP_LEVEL_DEFINITIONS.map((def) => (
+              <span
+                key={def.level}
+                className="inline-flex items-center gap-1"
+                title={def.description}
+              >
+                <span
+                  className="inline-flex h-3 w-3 items-center justify-center rounded-[2px] border border-[var(--border-default)]"
+                  style={{ backgroundColor: theme.levels[def.level] }}
+                >
+                  {def.level === 4 && (
+                    <span className="h-[3px] w-[3px] rounded-full bg-white/90" />
+                  )}
+                </span>
+                <span className="font-mono-num text-[10px]">
+                  L{def.level}
+                </span>
+              </span>
+            ))}
             <span
-              key={idx}
-              className="h-[11px] w-[11px] rounded-[2px] border border-[var(--border-muted)]/60"
-              style={{ backgroundColor: color }}
-            />
-          ))}
-          <span>More</span>
+              className="inline-flex items-center gap-1"
+              title="Rest Day (R): bounded streak-preserving day"
+            >
+              <span
+                className="inline-flex h-3 w-3 items-center justify-center rounded-[2px] border border-[var(--hm-rest-border)] text-[8px] font-bold text-[var(--hm-rest-border)]"
+                style={{ backgroundColor: "var(--hm-rest)" }}
+              >
+                R
+              </span>
+              <span className="text-[10px]">Rest</span>
+            </span>
+          </div>
+          <span className="text-[10px]">
+            L0=0% · L1=&lt;50% · L2=50–99% · L3=100% min · L4=Stretch (dot)
+          </span>
         </div>
       </div>
 
-      {/* Day Detail Modal */}
       <ModalDialog
         open={selectedDate !== null}
         onClose={() => setSelectedDate(null)}
@@ -217,24 +322,38 @@ export function ContributionHeatmap({
       >
         {selectedDate && (
           <div className="space-y-3">
-            {activeHabits.length === 0 ? (
+            {/* Rest Day Toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <MoonStar className="h-4 w-4 text-[var(--tone-sky)]" />
+                <span>
+                  {restDaysByDate[selectedDate]
+                    ? "Rest Day active (streak preserved)"
+                    : `Rest Days used this month: ${selectedMonthRestCount}/${MAX_REST_DAYS_PER_MONTH}`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleRestDay(selectedDate).catch(() => {})}
+                className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium hover:border-[var(--tone-sky)]"
+              >
+                {restDaysByDate[selectedDate]
+                  ? "Remove Rest Day"
+                  : "Mark Rest Day"}
+              </button>
+            </div>
+
+            {selectedDayHabits.length === 0 ? (
               <p className="text-sm text-[var(--text-secondary)]">
-                No active habits configured yet.
+                No habits active on {selectedDate}.
               </p>
             ) : (
-              activeHabits.map((habit) => {
-                const entry = logsByDate[selectedDate]?.entries?.[habit.id];
-                const metMin =
-                  entry &&
-                  (habit.type === "boolean"
-                    ? entry.completed
-                    : entry.completed && entry.value >= habit.minTarget);
-                const metStretch =
-                  entry &&
-                  metMin &&
-                  habit.type !== "boolean" &&
-                  habit.stretchTarget > habit.minTarget &&
-                  entry.value >= habit.stretchTarget;
+              selectedDayHabits.map((habit) => {
+                const entry = logsByDate[selectedDate]?.[habit.id];
+                const minSnap = entry?.minTargetSnapshot ?? habit.minTarget;
+                const status = entry
+                  ? deriveHabitLogStatus(entry)
+                  : { completed: false, stretched: false };
 
                 return (
                   <div
@@ -245,16 +364,16 @@ export function ContributionHeatmap({
                       <div className="flex items-center gap-2">
                         <CheckCircle2
                           className={`h-4 w-4 shrink-0 ${
-                            metMin
-                              ? "text-emerald-400"
+                            status.completed
+                              ? "text-[var(--tone-green)]"
                               : "text-[var(--text-secondary)]/40"
                           }`}
                         />
                         <span className="text-sm font-medium">
                           {habit.title}
                         </span>
-                        {metStretch && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+                        {status.stretched && habit.type !== "boolean" && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--tone-green)]">
                             <Sparkles className="h-2.5 w-2.5" />
                             Stretch
                           </span>
@@ -271,22 +390,22 @@ export function ContributionHeatmap({
                       {habit.type === "boolean" ? (
                         <span
                           className={
-                            metMin
-                              ? "text-emerald-400"
+                            status.completed
+                              ? "text-[var(--tone-green)]"
                               : "text-[var(--text-secondary)]"
                           }
                         >
-                          {metMin ? "Done" : "Missed"}
+                          {status.completed ? "Done" : "Missed"}
                         </span>
                       ) : (
                         <span
                           className={
-                            metMin
-                              ? "text-emerald-400"
+                            status.completed
+                              ? "text-[var(--tone-green)]"
                               : "text-[var(--text-secondary)]"
                           }
                         >
-                          {entry?.value ?? 0} / {habit.minTarget} {habit.unit}
+                          {entry?.value ?? 0} / {minSnap} {habit.unit}
                         </span>
                       )}
                     </div>
@@ -294,6 +413,8 @@ export function ContributionHeatmap({
                 );
               })
             )}
+
+            <DailyJournalEditor dateKey={selectedDate} />
 
             <div className="flex items-center justify-end gap-2 pt-2 text-xs text-[var(--text-secondary)]">
               <Calendar className="h-3.5 w-3.5" />

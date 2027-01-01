@@ -27,13 +27,16 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+firebase-debug*.log
+firestore-debug*.log
 
 # env files
 .env*
 !.env.example
 
-# firebase service account & local keys (NEVER commit)
+# firebase service account, backups & local keys (NEVER commit)
 /keys/
+/backups/
 *.adminsdk*.json
 
 # vercel

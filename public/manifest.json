@@ -1,7 +1,7 @@
 {
-  "name": "Alan S · 2027 Productivity & Habit Tracker",
-  "short_name": "Alan 2027",
-  "description": "GitHub-style 365-day habit tracker, goal portfolio, and personal deadline planner.",
+  "name": "Alan S · Habit & Goal Tracker",
+  "short_name": "Alan Tracker",
+  "description": "GitHub-style year-round habit tracker, goal portfolio, and personal deadline planner.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0d1117",

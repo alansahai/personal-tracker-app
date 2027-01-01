@@ -1,0 +1,602 @@
+import { z } from "zod";
+import {
+  CURRENT_SCHEMA_VERSION,
+  DayNote,
+  Goal,
+  GoalMilestone,
+  GoalPeriod,
+  Habit,
+  HabitLog,
+  HabitSchedule,
+  LegacyDayLog,
+  PlannerTask,
+  RestDay,
+  TaskRecurrence,
+  TaskSubtask,
+  UserProfile,
+  WeeklyReview,
+  YearGoalMeta,
+  YearSummary,
+} from "@/types/tracker";
+import { isValidDateKey, toLocalDateKey } from "@/lib/dates";
+
+export const dateKeySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+  .refine(isValidDateKey, "Invalid calendar date");
+
+export const habitTypeSchema = z.enum(["boolean", "count", "duration"]);
+export const heatmapThemeSchema = z.enum([
+  "github-green",
+  "ocean-blue",
+  "amber-fire",
+]);
+export const colorModeSchema = z.enum(["dark", "light", "system"]);
+export const prioritySchema = z.enum(["high", "medium", "low"]);
+export const recurrenceSchema = z.enum([
+  "none",
+  "daily",
+  "weekdays",
+  "weekly",
+  "monthly",
+]);
+
+export const habitScheduleSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("daily") }),
+  z.object({
+    kind: z.literal("weekdays"),
+    days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  }),
+  z.object({
+    kind: z.literal("weekly_count"),
+    timesPerWeek: z.number().int().min(1).max(7),
+  }),
+]);
+
+export const taskSubtaskSchema = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().trim().min(1).max(160),
+  done: z.boolean(),
+});
+
+export const restDaySchema = z.object({
+  date: dateKeySchema,
+  reason: z.string().max(200).default(""),
+  createdAt: z.string().min(10).max(64),
+});
+
+export const yearGoalMetaSchema = z.object({
+  motto: z.string().max(300).default(""),
+  focusLabel: z.string().max(60).default(""),
+});
+
+export const yearSummarySchema = z.object({
+  year: z.number().int().min(2020).max(2100),
+  totalCheckIns: z.number().int().min(0),
+  activeDays: z.number().int().min(0).max(366),
+  stretchHits: z.number().int().min(0),
+  habitDaysCompleted: z.record(z.string(), z.number().int().min(0)).default({}),
+  habitTotalValues: z.record(z.string(), z.number().min(0)).default({}),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export const userProfileSchema = z.object({
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(1),
+  displayName: z.string().trim().min(1).max(80),
+  handle: z.string().trim().min(1).max(50),
+  motto: z.string().max(300).default(""),
+  heatmapTheme: heatmapThemeSchema.default("github-green"),
+  colorMode: colorModeSchema.default("dark"),
+  targetYear: z
+    .number()
+    .int()
+    .min(2020)
+    .max(2100)
+    .default(new Date().getFullYear()),
+  yearSettings: z.record(z.string(), yearGoalMetaSchema).optional(),
+  createdAt: z.string().min(10).max(64),
+  lastMigratedAt: z.string().min(10).max(64).optional(),
+});
+
+export const habitSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(1),
+    title: z.string().trim().min(1).max(120),
+    description: z.string().max(500).default(""),
+    type: habitTypeSchema,
+    unit: z.string().trim().min(1).max(30),
+    minTarget: z.number().min(1).max(100000),
+    stretchTarget: z.number().min(1).max(100000),
+    startDate: dateKeySchema,
+    schedule: habitScheduleSchema.optional(),
+    pinned: z.boolean().default(false),
+    archived: z.boolean().default(false),
+    archivedAt: dateKeySchema.nullable().default(null),
+    createdAt: z.string().min(10).max(64),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .refine((h) => h.stretchTarget >= h.minTarget, {
+    message: "stretchTarget must be >= minTarget",
+    path: ["stretchTarget"],
+  });
+
+export const habitLogSchema = z
+  .object({
+    id: z.string().min(12).max(140),
+    schemaVersion: z.literal(2),
+    habitId: z.string().min(1).max(128),
+    date: dateKeySchema,
+    habitType: habitTypeSchema,
+    value: z.number().min(0).max(100000),
+    minTargetSnapshot: z.number().min(1).max(100000),
+    stretchTargetSnapshot: z.number().min(1).max(100000),
+    note: z.string().max(1000).default(""),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .refine((l) => l.id === `${l.date}__${l.habitId}`, {
+    message: "id must equal `${date}__${habitId}`",
+    path: ["id"],
+  })
+  .refine((l) => l.stretchTargetSnapshot >= l.minTargetSnapshot, {
+    message: "stretchTargetSnapshot must be >= minTargetSnapshot",
+    path: ["stretchTargetSnapshot"],
+  });
+
+export const plannerTaskSchema = z.object({
+  id: z.string().min(1).max(128),
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(1),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().max(2000).default(""),
+  priority: prioritySchema.default("medium"),
+  tag: z.string().trim().min(1).max(50).default("Personal"),
+  deadline: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "Invalid deadline format"),
+  recurrence: recurrenceSchema.optional(),
+  snoozedUntil: dateKeySchema.nullable().optional(),
+  subtasks: z.array(taskSubtaskSchema).max(20).optional(),
+  completed: z.boolean().default(false),
+  completedAt: z.string().min(10).max(64).nullable().default(null),
+  completedDate: dateKeySchema.nullable().default(null),
+  createdAt: z.string().min(10).max(64),
+});
+
+export const legacyHabitEntrySchema = z.object({
+  completed: z.boolean(),
+  value: z.number().min(0).max(100000),
+  note: z.string().max(1000).optional(),
+  updatedAt: z.string().min(10).max(64).optional(),
+});
+
+export const legacyDayLogSchema = z.object({
+  id: z.string().optional(),
+  date: dateKeySchema.optional(),
+  entries: z.record(z.string(), legacyHabitEntrySchema).default({}),
+  updatedAt: z.string().min(10).max(64).optional(),
+});
+
+export const backupFileSchema = z.object({
+  exportedAt: z.string().min(10).max(64),
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION),
+  projectId: z.string().min(1),
+  uid: z.string().min(1),
+  email: z.string().email(),
+  profile: userProfileSchema.partial().nullable().optional(),
+  habits: z.array(z.record(z.string(), z.unknown())).default([]),
+  habitLogs: z.array(z.record(z.string(), z.unknown())).optional(),
+  logs: z.array(z.record(z.string(), z.unknown())).optional(),
+  tasks: z.array(z.record(z.string(), z.unknown())).default([]),
+  restDays: z.array(z.record(z.string(), z.unknown())).optional(),
+  yearSummaries: z.array(z.record(z.string(), z.unknown())).optional(),
+  goals: z.array(z.record(z.string(), z.unknown())).optional(),
+  weeklyReviews: z.array(z.record(z.string(), z.unknown())).optional(),
+  dayNotes: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+
+export type BackupFileData = z.infer<typeof backupFileSchema>;
+
+export function isoToLocalDateKey(iso: unknown, fallbackKey: string): string {
+  if (typeof iso === "string" && iso.length >= 10) {
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      return toLocalDateKey(parsed);
+    }
+  }
+  return fallbackKey;
+}
+
+export function normalizeProfile(
+  raw: Record<string, unknown>,
+  defaults: UserProfile
+): UserProfile {
+  const yearSettings: Record<string, YearGoalMeta> = {};
+  if (
+    raw.yearSettings &&
+    typeof raw.yearSettings === "object" &&
+    !Array.isArray(raw.yearSettings)
+  ) {
+    for (const [yKey, val] of Object.entries(
+      raw.yearSettings as Record<string, unknown>
+    )) {
+      if (!/^\d{4}$/.test(yKey)) continue;
+      const parsed = yearGoalMetaSchema.safeParse(val);
+      if (parsed.success) {
+        yearSettings[yKey] = parsed.data;
+      }
+    }
+  }
+
+  return {
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 1,
+    displayName:
+      typeof raw.displayName === "string" && raw.displayName.trim()
+        ? raw.displayName.trim()
+        : defaults.displayName,
+    handle:
+      typeof raw.handle === "string" && raw.handle.trim()
+        ? raw.handle.trim()
+        : defaults.handle,
+    motto: typeof raw.motto === "string" ? raw.motto : defaults.motto,
+    heatmapTheme: heatmapThemeSchema.safeParse(raw.heatmapTheme).success
+      ? (raw.heatmapTheme as UserProfile["heatmapTheme"])
+      : defaults.heatmapTheme,
+    colorMode: colorModeSchema.safeParse(raw.colorMode).success
+      ? (raw.colorMode as UserProfile["colorMode"])
+      : defaults.colorMode,
+    targetYear:
+      typeof raw.targetYear === "number" &&
+      raw.targetYear >= 2020 &&
+      raw.targetYear <= 2100
+        ? Math.trunc(raw.targetYear)
+        : defaults.targetYear,
+    yearSettings,
+    createdAt:
+      typeof raw.createdAt === "string" ? raw.createdAt : defaults.createdAt,
+    ...(typeof raw.lastMigratedAt === "string"
+      ? { lastMigratedAt: raw.lastMigratedAt }
+      : {}),
+  };
+}
+
+export function normalizeYearSummary(
+  id: string,
+  raw: Record<string, unknown>
+): YearSummary | null {
+  const yearNum = typeof raw.year === "number" ? raw.year : Number(id);
+  const parsed = yearSummarySchema.safeParse({ ...raw, year: yearNum });
+  return parsed.success ? parsed.data : null;
+}
+
+export function normalizeRestDay(
+  id: string,
+  raw: Record<string, unknown>
+): RestDay | null {
+  const date = typeof raw.date === "string" ? raw.date : id;
+  const parsed = restDaySchema.safeParse({ ...raw, date });
+  return parsed.success ? parsed.data : null;
+}
+
+export function normalizeHabit(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): Habit {
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : new Date().toISOString();
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+  const minTarget =
+    typeof raw.minTarget === "number" && raw.minTarget >= 1 ? raw.minTarget : 1;
+  const stretchTarget =
+    typeof raw.stretchTarget === "number" && raw.stretchTarget >= minTarget
+      ? raw.stretchTarget
+      : minTarget;
+  const archived = Boolean(raw.archived);
+  const startDate =
+    typeof raw.startDate === "string" && isValidDateKey(raw.startDate)
+      ? raw.startDate
+      : isoToLocalDateKey(createdAt, fallbackTodayKey);
+  const archivedAt =
+    typeof raw.archivedAt === "string" && isValidDateKey(raw.archivedAt)
+      ? raw.archivedAt
+      : archived
+      ? isoToLocalDateKey(updatedAt, fallbackTodayKey)
+      : null;
+
+  const scheduleParsed = habitScheduleSchema.safeParse(raw.schedule);
+  const schedule: HabitSchedule = scheduleParsed.success
+    ? scheduleParsed.data
+    : { kind: "daily" };
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 1,
+    title:
+      typeof raw.title === "string" && raw.title.trim()
+        ? raw.title.trim()
+        : "Untitled Habit",
+    description: typeof raw.description === "string" ? raw.description : "",
+    type: habitTypeSchema.safeParse(raw.type).success
+      ? (raw.type as Habit["type"])
+      : "boolean",
+    unit:
+      typeof raw.unit === "string" && raw.unit.trim() ? raw.unit.trim() : "day",
+    minTarget,
+    stretchTarget,
+    startDate,
+    schedule,
+    pinned: Boolean(raw.pinned),
+    archived,
+    archivedAt,
+    createdAt,
+    updatedAt,
+  };
+}
+
+export function normalizeHabitLog(
+  id: string,
+  raw: Record<string, unknown>
+): HabitLog | null {
+  const parsed = habitLogSchema.safeParse({ id, ...raw });
+  if (parsed.success) return parsed.data;
+  return null;
+}
+
+export function normalizeLegacyDayLog(
+  id: string,
+  raw: Record<string, unknown>
+): LegacyDayLog | null {
+  const dateKey =
+    typeof raw.date === "string" && isValidDateKey(raw.date) ? raw.date : id;
+  if (!isValidDateKey(dateKey)) return null;
+  const parsed = legacyDayLogSchema.safeParse({ ...raw, date: dateKey });
+  if (!parsed.success) return null;
+  const normalizedEntries: LegacyDayLog["entries"] = {};
+  for (const [habitId, entry] of Object.entries(parsed.data.entries)) {
+    normalizedEntries[habitId] = {
+      completed: entry.completed,
+      value: entry.value,
+      note: entry.note || "",
+      updatedAt:
+        entry.updatedAt || parsed.data.updatedAt || new Date().toISOString(),
+    };
+  }
+  return {
+    date: dateKey,
+    entries: normalizedEntries,
+    updatedAt: parsed.data.updatedAt || new Date().toISOString(),
+  };
+}
+
+export function normalizeTask(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): PlannerTask {
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : new Date().toISOString();
+  const completed = Boolean(raw.completed);
+  const completedAt =
+    completed && typeof raw.completedAt === "string" ? raw.completedAt : null;
+  const completedDate =
+    completed &&
+    typeof raw.completedDate === "string" &&
+    isValidDateKey(raw.completedDate)
+      ? raw.completedDate
+      : completed && completedAt
+      ? isoToLocalDateKey(completedAt, fallbackTodayKey)
+      : null;
+
+  const recurrenceParsed = recurrenceSchema.safeParse(raw.recurrence);
+  const recurrence: TaskRecurrence = recurrenceParsed.success
+    ? recurrenceParsed.data
+    : "none";
+
+  const snoozedUntil =
+    typeof raw.snoozedUntil === "string" && isValidDateKey(raw.snoozedUntil)
+      ? raw.snoozedUntil
+      : null;
+
+  const subtasks: TaskSubtask[] = Array.isArray(raw.subtasks)
+    ? raw.subtasks
+        .map((st) => taskSubtaskSchema.safeParse(st))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+    : [];
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 1,
+    title:
+      typeof raw.title === "string" && raw.title.trim()
+        ? raw.title.trim()
+        : "Untitled Task",
+    description: typeof raw.description === "string" ? raw.description : "",
+    priority: prioritySchema.safeParse(raw.priority).success
+      ? (raw.priority as PlannerTask["priority"])
+      : "medium",
+    tag:
+      typeof raw.tag === "string" && raw.tag.trim()
+        ? raw.tag.trim()
+        : "Personal",
+    deadline:
+      typeof raw.deadline === "string" &&
+      /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(raw.deadline)
+        ? raw.deadline
+        : fallbackTodayKey,
+    recurrence,
+    snoozedUntil,
+    subtasks,
+    completed,
+    completedAt,
+    completedDate,
+    createdAt,
+  };
+}
+
+export const goalPeriodSchema = z.enum(["annual", "Q1", "Q2", "Q3", "Q4"]);
+
+export const goalMilestoneSchema = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().trim().min(1).max(200),
+  done: z.boolean().default(false),
+  targetDate: dateKeySchema.nullable().optional(),
+});
+
+export const goalSchema = z.object({
+  id: z.string().min(1).max(128),
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+  title: z.string().trim().min(1).max(160),
+  description: z.string().max(2000).default(""),
+  year: z.number().int().min(2020).max(2100),
+  period: goalPeriodSchema.default("annual"),
+  targetDate: dateKeySchema,
+  linkedHabitIds: z.array(z.string().min(1).max(128)).max(30).default([]),
+  linkedTaskIds: z.array(z.string().min(1).max(128)).max(50).default([]),
+  milestones: z.array(goalMilestoneSchema).max(30).default([]),
+  completed: z.boolean().default(false),
+  createdAt: z.string().min(10).max(64),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export function normalizeGoal(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackYear = new Date().getFullYear()
+): Goal {
+  const year =
+    typeof raw.year === "number" &&
+    Number.isInteger(raw.year) &&
+    raw.year >= 2020 &&
+    raw.year <= 2100
+      ? raw.year
+      : fallbackYear;
+  const periodParsed = goalPeriodSchema.safeParse(raw.period);
+  const period: GoalPeriod = periodParsed.success ? periodParsed.data : "annual";
+
+  const milestones: GoalMilestone[] = Array.isArray(raw.milestones)
+    ? raw.milestones
+        .map((m) => goalMilestoneSchema.safeParse(m))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+    : [];
+
+  const linkedHabitIds = Array.isArray(raw.linkedHabitIds)
+    ? raw.linkedHabitIds
+        .filter((x): x is string => typeof x === "string" && x.length > 0)
+        .slice(0, 30)
+    : [];
+
+  const linkedTaskIds = Array.isArray(raw.linkedTaskIds)
+    ? raw.linkedTaskIds
+        .filter((x): x is string => typeof x === "string" && x.length > 0)
+        .slice(0, 50)
+    : [];
+
+  const nowIso = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : nowIso;
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    title:
+      typeof raw.title === "string" && raw.title.trim()
+        ? raw.title.trim().slice(0, 160)
+        : "Untitled Goal",
+    description: typeof raw.description === "string" ? raw.description : "",
+    year,
+    period,
+    targetDate:
+      typeof raw.targetDate === "string" && isValidDateKey(raw.targetDate)
+        ? raw.targetDate
+        : `${year}-12-31`,
+    linkedHabitIds,
+    linkedTaskIds,
+    milestones,
+    completed: Boolean(raw.completed),
+    createdAt,
+    updatedAt,
+  };
+}
+
+export const weeklyReviewSchema = z.object({
+  weekKey: z
+    .string()
+    .regex(/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/, "Week key must be YYYY-Www"),
+  startKey: dateKeySchema,
+  endKey: dateKeySchema,
+  highlight: z.string().max(500).default(""),
+  noteForNextWeek: z.string().max(2000).default(""),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export function normalizeWeeklyReview(
+  weekId: string,
+  raw: Record<string, unknown>
+): WeeklyReview | null {
+  if (!/^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/.test(weekId)) return null;
+  const parsed = weeklyReviewSchema.safeParse({
+    weekKey: weekId,
+    startKey: typeof raw.startKey === "string" ? raw.startKey : "",
+    endKey: typeof raw.endKey === "string" ? raw.endKey : "",
+    highlight: typeof raw.highlight === "string" ? raw.highlight : "",
+    noteForNextWeek:
+      typeof raw.noteForNextWeek === "string" ? raw.noteForNextWeek : "",
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+export const journalMoodSchema = z.enum([
+  "great",
+  "good",
+  "neutral",
+  "low",
+  "tough",
+]);
+
+export const dayNoteSchema = z.object({
+  date: dateKeySchema,
+  mood: journalMoodSchema.nullable().default(null),
+  note: z.string().max(1000).default(""),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export function normalizeDayNote(
+  dateId: string,
+  raw: Record<string, unknown>
+): DayNote | null {
+  if (!isValidDateKey(dateId)) return null;
+  const moodParsed = journalMoodSchema.safeParse(raw.mood);
+  const parsed = dayNoteSchema.safeParse({
+    date: dateId,
+    mood: moodParsed.success ? moodParsed.data : null,
+    note: typeof raw.note === "string" ? raw.note : "",
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  });
+  return parsed.success ? parsed.data : null;
+}

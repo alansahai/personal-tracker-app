@@ -2,8 +2,13 @@
 
 import React, { useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
-import { getDeadlineStatus } from "@/lib/dates";
 import {
+  addCalendarDays,
+  getDeadlineStatus,
+  toLocalDateKey,
+} from "@/lib/dates";
+import {
+  AlarmClock,
   AlertTriangle,
   Bell,
   CheckCircle2,
@@ -17,12 +22,14 @@ export function NotificationBar({
 }: {
   onGoToTasks?: () => void;
 }) {
-  const { tasks, toggleTaskComplete } = useTracker();
+  const { tasks, toggleTaskComplete, snoozeTask } = useTracker();
   const [expanded, setExpanded] = useState(false);
+  const todayKey = toLocalDateKey(new Date());
 
   const urgentTasks = tasks
     .filter((t) => !t.completed)
-    .map((t) => ({ task: t, status: getDeadlineStatus(t.deadline) }))
+    .filter((t) => !t.snoozedUntil || t.snoozedUntil <= todayKey)
+    .map((t) => ({ task: t, status: getDeadlineStatus(t.deadline, todayKey) }))
     .filter(
       ({ status }) =>
         status.urgency === "overdue" ||
@@ -57,19 +64,19 @@ export function NotificationBar({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 text-xs sm:text-sm">
             {hasOverdue ? (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--tone-rose)]" />
             ) : (
-              <Bell className="h-4 w-4 shrink-0 text-amber-400" />
+              <Bell className="h-4 w-4 shrink-0 text-[var(--tone-amber)]" />
             )}
             <span className="font-medium">
               {overdueCount > 0 && (
-                <span className="text-rose-400">
+                <span className="text-[var(--tone-rose)]">
                   {overdueCount} overdue
                   {todayCount + soonCount > 0 ? " · " : ""}
                 </span>
               )}
               {todayCount > 0 && (
-                <span className="text-amber-300">
+                <span className="text-[var(--tone-amber)]">
                   {todayCount} due today
                   {soonCount > 0 ? " · " : ""}
                 </span>
@@ -113,16 +120,16 @@ export function NotificationBar({
             {urgentTasks.map(({ task, status }) => (
               <li
                 key={task.id}
-                className="flex items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)]/80 px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2 text-xs"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Clock
                     className={`h-3.5 w-3.5 shrink-0 ${
                       status.urgency === "overdue"
-                        ? "text-rose-400"
+                        ? "text-[var(--tone-rose)]"
                         : status.urgency === "today"
-                        ? "text-amber-400"
-                        : "text-sky-400"
+                        ? "text-[var(--tone-amber)]"
+                        : "text-[var(--tone-sky)]"
                     }`}
                   />
                   <span className="truncate font-medium">{task.title}</span>
@@ -130,14 +137,30 @@ export function NotificationBar({
                     {status.label}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => toggleTaskComplete(task.id, true)}
-                  className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-400 hover:bg-emerald-500/20"
-                >
-                  <CheckCircle2 className="h-3 w-3" />
-                  Done
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      snoozeTask(task.id, addCalendarDays(todayKey, 1)).catch(
+                        () => {}
+                      )
+                    }
+                    className="flex items-center gap-1 rounded-md border border-[var(--border-default)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <AlarmClock className="h-3 w-3" />
+                    +1d
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toggleTaskComplete(task.id, true).catch(() => {})
+                    }
+                    className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-[var(--tone-green)] hover:bg-emerald-500/20"
+                  >
+                    <CheckCircle2 className="h-3 w-3" />
+                    Done
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

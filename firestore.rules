@@ -2,16 +2,251 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Lock user profile doc AND all subcollections (habits, logs, tasks) to Alan
-    match /users/{userId} {
-      allow read, write: if request.auth != null
+    function isOwner(userId) {
+      return request.auth != null
         && request.auth.uid == userId
-        && request.auth.token.email.lower() == 'alansahai123@gmail.com';
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'alansahai123@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
 
-      match /{document=**} {
-        allow read, write: if request.auth != null
-          && request.auth.uid == userId
-          && request.auth.token.email.lower() == 'alansahai123@gmail.com';
+    function isDateKey(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isIsoString(val) {
+      return val is string && val.size() >= 10 && val.size() <= 64;
+    }
+
+    function isValidProfile(d) {
+      return d.displayName is string
+        && d.displayName.size() >= 1
+        && d.displayName.size() <= 80
+        && d.handle is string
+        && d.handle.size() >= 1
+        && d.handle.size() <= 50
+        && d.motto is string
+        && d.motto.size() <= 300
+        && d.heatmapTheme in ['github-green', 'ocean-blue', 'amber-fire']
+        && d.colorMode in ['dark', 'light', 'system']
+        && d.targetYear is int
+        && d.targetYear >= 2020
+        && d.targetYear <= 2100
+        && isIsoString(d.createdAt)
+        && (!('yearSettings' in d) || d.yearSettings is map)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2))
+        && (!('lastMigratedAt' in d) || isIsoString(d.lastMigratedAt));
+    }
+
+    function isValidYearSummary(yearId, d) {
+      return yearId.matches('^\\d{4}$')
+        && d.year is int
+        && d.year >= 2020
+        && d.year <= 2100
+        && d.totalCheckIns is int
+        && d.totalCheckIns >= 0
+        && d.activeDays is int
+        && d.activeDays >= 0
+        && d.activeDays <= 366
+        && d.stretchHits is int
+        && d.stretchHits >= 0
+        && d.habitDaysCompleted is map
+        && d.habitTotalValues is map
+        && isIsoString(d.updatedAt);
+    }
+
+    function isValidHabitSchedule(s) {
+      return s is map
+        && s.kind in ['daily', 'weekdays', 'weekly_count']
+        && (s.kind != 'weekdays' || (s.days is list && s.days.size() >= 1 && s.days.size() <= 7))
+        && (s.kind != 'weekly_count' || (s.timesPerWeek is int && s.timesPerWeek >= 1 && s.timesPerWeek <= 7));
+    }
+
+    function isValidHabit(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 120
+        && d.description is string
+        && d.description.size() <= 500
+        && d.type in ['boolean', 'count', 'duration']
+        && d.unit is string
+        && d.unit.size() >= 1
+        && d.unit.size() <= 30
+        && d.minTarget is number
+        && d.minTarget >= 1
+        && d.minTarget <= 100000
+        && d.stretchTarget is number
+        && d.stretchTarget >= d.minTarget
+        && d.stretchTarget <= 100000
+        && d.pinned is bool
+        && d.archived is bool
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schedule' in d) || isValidHabitSchedule(d.schedule))
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2))
+        && (!('startDate' in d) || isDateKey(d.startDate))
+        && (!('archivedAt' in d) || d.archivedAt == null || isDateKey(d.archivedAt));
+    }
+
+    function isValidHabitLog(logId, d) {
+      return d.schemaVersion == 2
+        && d.habitId is string
+        && d.habitId.size() >= 1
+        && d.habitId.size() <= 128
+        && isDateKey(d.date)
+        && logId == d.date + '__' + d.habitId
+        && d.habitType in ['boolean', 'count', 'duration']
+        && d.value is number
+        && d.value >= 0
+        && d.value <= 100000
+        && d.minTargetSnapshot is number
+        && d.minTargetSnapshot >= 1
+        && d.minTargetSnapshot <= 100000
+        && d.stretchTargetSnapshot is number
+        && d.stretchTargetSnapshot >= d.minTargetSnapshot
+        && d.stretchTargetSnapshot <= 100000
+        && (!('note' in d) || (d.note is string && d.note.size() <= 1000))
+        && !('completed' in d)
+        && isIsoString(d.updatedAt);
+    }
+
+    function isValidRestDay(dateId, d) {
+      return isDateKey(dateId)
+        && d.date == dateId
+        && d.reason is string
+        && d.reason.size() <= 200
+        && isIsoString(d.createdAt);
+    }
+
+    function isValidTask(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 200
+        && d.description is string
+        && d.description.size() <= 2000
+        && d.priority in ['high', 'medium', 'low']
+        && d.tag is string
+        && d.tag.size() >= 1
+        && d.tag.size() <= 50
+        && d.deadline is string
+        && d.deadline.matches('^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$')
+        && d.completed is bool
+        && (d.completedAt == null || isIsoString(d.completedAt))
+        && isIsoString(d.createdAt)
+        && (!('recurrence' in d) || d.recurrence in ['none', 'daily', 'weekdays', 'weekly', 'monthly'])
+        && (!('snoozedUntil' in d) || d.snoozedUntil == null || isDateKey(d.snoozedUntil))
+        && (!('subtasks' in d) || (d.subtasks is list && d.subtasks.size() <= 20))
+        && (!('completedDate' in d) || d.completedDate == null || isDateKey(d.completedDate))
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    function isValidGoal(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 160
+        && d.description is string
+        && d.description.size() <= 2000
+        && d.year is int
+        && d.year >= 2020
+        && d.year <= 2100
+        && d.period in ['annual', 'Q1', 'Q2', 'Q3', 'Q4']
+        && isDateKey(d.targetDate)
+        && d.linkedHabitIds is list
+        && d.linkedHabitIds.size() <= 30
+        && d.linkedTaskIds is list
+        && d.linkedTaskIds.size() <= 50
+        && d.milestones is list
+        && d.milestones.size() <= 30
+        && d.completed is bool
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    function isValidWeeklyReview(weekId, d) {
+      return weekId.matches('^\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])$')
+        && d.weekKey == weekId
+        && isDateKey(d.startKey)
+        && isDateKey(d.endKey)
+        && d.highlight is string
+        && d.highlight.size() <= 500
+        && d.noteForNextWeek is string
+        && d.noteForNextWeek.size() <= 2000
+        && isIsoString(d.updatedAt);
+    }
+
+    function isValidDayNote(dateId, d) {
+      return isDateKey(dateId)
+        && d.date == dateId
+        && (d.mood == null || d.mood in ['great', 'good', 'neutral', 'low', 'tough'])
+        && d.note is string
+        && d.note.size() <= 1000
+        && isIsoString(d.updatedAt);
+    }
+
+    // Explicit per-collection rules (no recursive {document=**} allow rule)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidProfile(request.resource.data);
+      allow delete: if false;
+
+      match /habits/{habitId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidHabit(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /habitLogs/{logId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidHabitLog(logId, request.resource.data);
+        allow delete: if false;
+      }
+
+      match /restDays/{dateId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidRestDay(dateId, request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /yearSummaries/{yearId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidYearSummary(yearId, request.resource.data);
+        allow delete: if false;
+      }
+
+      // Legacy V1 logs collection is permanently read-only (never writable or deletable)
+      match /logs/{dateKey} {
+        allow read: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTask(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /goals/{goalId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidGoal(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /weeklyReviews/{weekId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidWeeklyReview(weekId, request.resource.data);
+        allow delete: if false;
+      }
+
+      match /dayNotes/{dateId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidDayNote(dateId, request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /migrations/{migrationId} {
+        allow read, create, update: if isOwner(userId);
+        allow delete: if false;
       }
     }
   }

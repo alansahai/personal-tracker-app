@@ -2,13 +2,20 @@
 
 import React, { useMemo, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
-import { computeStreaks } from "@/lib/scoring";
+import {
+  computeStreaks,
+  countCompletedDaysInYear,
+  deriveHabitLogStatus,
+  formatScheduleLabel,
+} from "@/lib/scoring";
 import { toLocalDateKey } from "@/lib/dates";
-import { Habit, HabitType } from "@/types/tracker";
+import { Habit, HabitSchedule, HabitType } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { startFocusSession } from "./FocusTimerBanner";
 import {
   Archive,
   ArchiveRestore,
+  CalendarDays,
   CheckCircle2,
   Edit3,
   Flame,
@@ -16,17 +23,22 @@ import {
   Plus,
   ShieldAlert,
   Sparkles,
+  Timer,
   Trophy,
 } from "lucide-react";
+
+const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function HabitTrackerView() {
   const {
     habits,
     logsByDate,
+    restDaysByDate,
+    selectedYear,
     addHabit,
     updateHabit,
     toggleArchiveHabit,
-    logHabitForDate,
+    setHabitLogValue,
   } = useTracker();
 
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -34,7 +46,6 @@ export function HabitTrackerView() {
   );
   const [showArchived, setShowArchived] = useState(false);
 
-  // Add/Edit Habit Modal state
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [title, setTitle] = useState("");
@@ -43,13 +54,16 @@ export function HabitTrackerView() {
   const [unit, setUnit] = useState("pages");
   const [minTarget, setMinTarget] = useState("3");
   const [stretchTarget, setStretchTarget] = useState("10");
+  const [startDate, setStartDate] = useState(toLocalDateKey(new Date()));
+  const [scheduleKind, setScheduleKind] =
+    useState<HabitSchedule["kind"]>("daily");
+  const [weekdays, setWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [timesPerWeek, setTimesPerWeek] = useState("3");
   const [pinned, setPinned] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Protected Archive Confirmation Modal
   const [archiveTarget, setArchiveTarget] = useState<Habit | null>(null);
 
-  // Quantitative Log Modal
   const [logTarget, setLogTarget] = useState<Habit | null>(null);
   const [logValue, setLogValue] = useState("0");
   const [logNote, setLogNote] = useState("");
@@ -71,6 +85,10 @@ export function HabitTrackerView() {
     setUnit("pages");
     setMinTarget("3");
     setStretchTarget("10");
+    setStartDate(toLocalDateKey(new Date()));
+    setScheduleKind("daily");
+    setWeekdays([1, 2, 3, 4, 5]);
+    setTimesPerWeek("3");
     setPinned(true);
     setEditorOpen(true);
   };
@@ -83,8 +101,22 @@ export function HabitTrackerView() {
     setUnit(h.unit);
     setMinTarget(String(h.minTarget));
     setStretchTarget(String(h.stretchTarget || h.minTarget));
+    setStartDate(h.startDate);
+    const sched = h.schedule || { kind: "daily" };
+    setScheduleKind(sched.kind);
+    if (sched.kind === "weekdays") setWeekdays(sched.days);
+    if (sched.kind === "weekly_count") setTimesPerWeek(String(sched.timesPerWeek));
     setPinned(h.pinned);
     setEditorOpen(true);
+  };
+
+  const toggleWeekday = (d: number) => {
+    setWeekdays((prev) => {
+      if (prev.includes(d)) {
+        return prev.length > 1 ? prev.filter((x) => x !== d) : prev;
+      }
+      return [...prev, d].sort((a, b) => a - b);
+    });
   };
 
   const handleSaveHabit = async (e: React.FormEvent) => {
@@ -98,6 +130,16 @@ export function HabitTrackerView() {
         type === "boolean"
           ? 1
           : Math.max(minNum, Number(stretchTarget) || minNum);
+      const schedule: HabitSchedule =
+        scheduleKind === "weekdays"
+          ? { kind: "weekdays", days: weekdays.length > 0 ? weekdays : [1, 2, 3, 4, 5] }
+          : scheduleKind === "weekly_count"
+          ? {
+              kind: "weekly_count",
+              timesPerWeek: Math.min(7, Math.max(1, Number(timesPerWeek) || 3)),
+            }
+          : { kind: "daily" };
+
       const payload = {
         title: title.trim(),
         description: description.trim(),
@@ -105,6 +147,8 @@ export function HabitTrackerView() {
         unit: type === "boolean" ? "day" : unit.trim() || "units",
         minTarget: minNum,
         stretchTarget: stretchNum,
+        startDate: startDate || toLocalDateKey(new Date()),
+        schedule,
         pinned,
       };
       if (editingHabit) {
@@ -113,13 +157,15 @@ export function HabitTrackerView() {
         await addHabit(payload);
       }
       setEditorOpen(false);
+    } catch {
+      // Global banner shows write failure
     } finally {
       setSaving(false);
     }
   };
 
   const openLogModal = (habit: Habit) => {
-    const existing = logsByDate[selectedDate]?.entries?.[habit.id];
+    const existing = logsByDate[selectedDate]?.[habit.id];
     setLogTarget(habit);
     setLogValue(String(existing?.value ?? habit.minTarget));
     setLogNote(existing?.note ?? "");
@@ -128,22 +174,21 @@ export function HabitTrackerView() {
   const handleSaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!logTarget) return;
-    const numeric = Math.max(0, Number(logValue) || 0);
-    await logHabitForDate(selectedDate, logTarget.id, {
-      completed: numeric >= logTarget.minTarget,
-      value: numeric,
-      note: logNote.trim(),
-    });
-    setLogTarget(null);
+    try {
+      const numeric = Math.max(0, Number(logValue) || 0);
+      await setHabitLogValue(selectedDate, logTarget, numeric, logNote.trim());
+      setLogTarget(null);
+    } catch {
+      // Global banner shows write failure
+    }
   };
 
   return (
     <div className="space-y-5">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div>
           <h1 className="text-lg font-bold tracking-tight">
-            2027 Habits &amp; Yearly Goals
+            Habits &amp; Yearly Goals ({selectedYear})
           </h1>
           <p className="text-xs text-[var(--text-secondary)]">
             Commitments are protected—habits can be edited or archived, never
@@ -172,37 +217,37 @@ export function HabitTrackerView() {
         </div>
       </div>
 
-      {/* Active Habits Grid */}
       {activeHabits.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center">
           <p className="text-sm font-medium">No active habits yet.</p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Add your first 365-day commitment to start filling your 2027
+            Add your first commitment to start filling your contribution
             heatmap.
           </p>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {activeHabits.map((habit) => {
-            const entry = logsByDate[selectedDate]?.entries?.[habit.id];
-            const streaks = computeStreaks(habits, logsByDate, habit.id);
-            const metMin =
-              entry &&
-              (habit.type === "boolean"
-                ? entry.completed
-                : entry.completed && entry.value >= habit.minTarget);
-            const metStretch =
-              entry &&
-              metMin &&
-              habit.type !== "boolean" &&
-              habit.stretchTarget > habit.minTarget &&
-              entry.value >= habit.stretchTarget;
-
-            // Total accumulated units
-            const totalUnits = Object.values(logsByDate).reduce((sum, dl) => {
-              const e = dl.entries?.[habit.id];
-              return sum + (e?.value || 0);
-            }, 0);
+            const entry = logsByDate[selectedDate]?.[habit.id];
+            const streaks = computeStreaks(
+              habits,
+              logsByDate,
+              habit.id,
+              toLocalDateKey(new Date()),
+              restDaysByDate
+            );
+            const yearly = countCompletedDaysInYear(
+              selectedYear,
+              habits,
+              logsByDate,
+              habit.id
+            );
+            const status = entry
+              ? deriveHabitLogStatus(entry)
+              : { completed: false, stretched: false };
+            const metMin = status.completed;
+            const metStretch = status.stretched && habit.type !== "boolean";
+            const displayMin = entry?.minTargetSnapshot ?? habit.minTarget;
 
             return (
               <article
@@ -217,7 +262,7 @@ export function HabitTrackerView() {
                           {habit.title}
                         </h3>
                         {habit.pinned && (
-                          <Pin className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                          <Pin className="h-3.5 w-3.5 shrink-0 text-[var(--tone-green)]" />
                         )}
                       </div>
                       {habit.description && (
@@ -240,46 +285,54 @@ export function HabitTrackerView() {
                         type="button"
                         onClick={() => setArchiveTarget(habit)}
                         aria-label={`Archive ${habit.title}`}
-                        className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-amber-500/10 hover:text-amber-400"
+                        className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-amber-500/10 hover:text-[var(--tone-amber)]"
                       >
                         <Archive className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  {/* Stats row */}
                   <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
-                    <span className="inline-flex items-center gap-1 font-mono-num text-emerald-400">
+                    <span className="inline-flex items-center gap-1 font-mono-num text-[var(--tone-green)]">
                       <Flame className="h-3.5 w-3.5" />
                       {streaks.current}d streak
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono-num">
-                      <Trophy className="h-3.5 w-3.5 text-amber-400" />
+                      <Trophy className="h-3.5 w-3.5 text-[var(--tone-amber)]" />
                       Best {streaks.longest}d
                     </span>
                     <span className="font-mono-num">
-                      {streaks.totalDays}/365 days
+                      {yearly.completedDays}/{yearly.daysInYear} days (
+                      {selectedYear})
                     </span>
                     {habit.type !== "boolean" && (
                       <span className="font-mono-num">
-                        Total: {totalUnits} {habit.unit}
+                        Total: {yearly.totalUnits} {habit.unit}
                       </span>
                     )}
                   </div>
 
-                  {/* Target info */}
-                  {habit.type !== "boolean" && (
-                    <div className="mt-2.5 flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-                      <span className="rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 font-mono-num">
-                        Min: {habit.minTarget} {habit.unit}
-                      </span>
-                      {habit.stretchTarget > habit.minTarget && (
-                        <span className="rounded-md bg-amber-500/10 px-2 py-0.5 font-mono-num text-amber-300">
-                          Stretch: {habit.stretchTarget} {habit.unit}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-canvas)] px-2 py-0.5">
+                      <CalendarDays className="h-3 w-3" />
+                      {formatScheduleLabel(habit)}
+                    </span>
+                    <span className="rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 font-mono-num">
+                      Start: {habit.startDate}
+                    </span>
+                    {habit.type !== "boolean" && (
+                      <>
+                        <span className="rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 font-mono-num">
+                          Min: {habit.minTarget} {habit.unit}
                         </span>
-                      )}
-                    </div>
-                  )}
+                        {habit.stretchTarget > habit.minTarget && (
+                          <span className="rounded-md bg-amber-500/10 px-2 py-0.5 font-mono-num text-[var(--tone-amber)]">
+                            Stretch: {habit.stretchTarget} {habit.unit}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
 
                   {entry?.note && (
                     <p className="mt-2 rounded-lg bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)]">
@@ -288,25 +341,25 @@ export function HabitTrackerView() {
                   )}
                 </div>
 
-                {/* Action footer */}
                 <div className="mt-4 flex items-center justify-between border-t border-[var(--border-muted)] pt-3">
                   <span className="font-mono-num text-xs text-[var(--text-secondary)]">
                     {habit.type === "boolean"
                       ? metMin
                         ? "Completed"
                         : "Pending"
-                      : `${entry?.value ?? 0} / ${habit.minTarget} ${habit.unit}`}
+                      : `${entry?.value ?? 0} / ${displayMin} ${habit.unit}`}
                   </span>
 
                   {habit.type === "boolean" ? (
                     <button
                       type="button"
                       onClick={() =>
-                        logHabitForDate(selectedDate, habit.id, {
-                          completed: !metMin,
-                          value: metMin ? 0 : 1,
-                          note: entry?.note || "",
-                        })
+                        setHabitLogValue(
+                          selectedDate,
+                          habit,
+                          metMin ? 0 : 1,
+                          entry?.note || ""
+                        ).catch(() => {})
                       }
                       className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                         metMin
@@ -318,24 +371,44 @@ export function HabitTrackerView() {
                       {metMin ? "Logged" : "Mark Done"}
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => openLogModal(habit)}
-                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                        metStretch
-                          ? "bg-emerald-500 text-slate-950"
-                          : metMin
-                          ? "bg-emerald-600 text-white"
-                          : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
-                      }`}
-                    >
-                      {metStretch ? (
-                        <Sparkles className="h-3.5 w-3.5" />
-                      ) : (
-                        <Plus className="h-3.5 w-3.5" />
+                    <div className="flex items-center gap-1.5">
+                      {habit.type === "duration" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startFocusSession({
+                              targetType: "habit",
+                              targetId: habit.id,
+                              targetTitle: habit.title,
+                              targetDateKey: selectedDate,
+                              minutes: habit.minTarget,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
+                        >
+                          <Timer className="h-3.5 w-3.5" />
+                          Focus
+                        </button>
                       )}
-                      {entry ? "Update Log" : "Log Progress"}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => openLogModal(habit)}
+                        className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                          metStretch
+                            ? "bg-emerald-700 text-white"
+                            : metMin
+                            ? "bg-emerald-600 text-white"
+                            : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
+                        }`}
+                      >
+                        {metStretch ? (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        {entry ? "Update Log" : "Log Progress"}
+                      </button>
+                    </div>
                   )}
                 </div>
               </article>
@@ -344,7 +417,6 @@ export function HabitTrackerView() {
         </div>
       )}
 
-      {/* Protected Archived Habits */}
       {archivedHabits.length > 0 && (
         <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
           <button
@@ -366,12 +438,13 @@ export function HabitTrackerView() {
                   <div>
                     <p className="font-medium">{h.title}</p>
                     <p className="text-[11px] text-[var(--text-secondary)]">
+                      Active {h.startDate} → {h.archivedAt || "archived"} ·
                       History preserved
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => toggleArchiveHabit(h.id, false)}
+                    onClick={() => toggleArchiveHabit(h.id, false).catch(() => {})}
                     className="flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-xs hover:border-emerald-500/40"
                   >
                     <ArchiveRestore className="h-3.5 w-3.5" />
@@ -384,11 +457,10 @@ export function HabitTrackerView() {
         </div>
       )}
 
-      {/* Add / Edit Habit Dialog */}
       <ModalDialog
         open={editorOpen}
         onClose={() => setEditorOpen(false)}
-        title={editingHabit ? "Edit Habit" : "Create 2027 Habit"}
+        title={editingHabit ? "Edit Habit" : "Create Habit"}
       >
         <form onSubmit={handleSaveHabit} className="space-y-4">
           <div>
@@ -428,6 +500,97 @@ export function HabitTrackerView() {
           </div>
 
           <div>
+            <label
+              htmlFor="habit-start"
+              className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
+            >
+              Start Date
+            </label>
+            <input
+              id="habit-start"
+              type="date"
+              required
+              value={startDate}
+              onChange={(e) =>
+                setStartDate(e.target.value || toLocalDateKey(new Date()))
+              }
+              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 font-mono-num text-sm outline-none focus:border-emerald-500"
+            />
+          </div>
+
+          {/* Schedule Picker */}
+          <div className="space-y-2.5">
+            <span className="block text-xs font-medium text-[var(--text-secondary)]">
+              Schedule
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: "daily", label: "Daily" },
+                  { id: "weekdays", label: "Specific Days" },
+                  { id: "weekly_count", label: "N / Week" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setScheduleKind(opt.id)}
+                  className={`rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
+                    scheduleKind === opt.id
+                      ? "border-emerald-500 bg-emerald-500/15 text-[var(--tone-green)]"
+                      : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {scheduleKind === "weekdays" && (
+              <div className="grid grid-cols-7 gap-1">
+                {WEEKDAY_LABELS.map((lbl, idx) => {
+                  const selected = weekdays.includes(idx);
+                  return (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => toggleWeekday(idx)}
+                      aria-pressed={selected}
+                      className={`rounded-lg border py-1.5 text-[11px] font-medium ${
+                        selected
+                          ? "border-emerald-500 bg-emerald-500/15 text-[var(--tone-green)]"
+                          : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {scheduleKind === "weekly_count" && (
+              <div>
+                <label
+                  htmlFor="habit-weekly-count"
+                  className="mb-1 block text-[11px] text-[var(--text-secondary)]"
+                >
+                  Target days per Mon–Sun week (1–7)
+                </label>
+                <input
+                  id="habit-weekly-count"
+                  type="number"
+                  min={1}
+                  max={7}
+                  value={timesPerWeek}
+                  onChange={(e) => setTimesPerWeek(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-sm outline-none focus:border-emerald-500"
+                />
+              </div>
+            )}
+          </div>
+
+          <div>
             <span className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
               Tracking Type
             </span>
@@ -449,7 +612,7 @@ export function HabitTrackerView() {
                   }}
                   className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
                     type === opt.id
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+                      ? "border-emerald-500 bg-emerald-500/15 text-[var(--tone-green)]"
                       : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
                   }`}
                 >
@@ -548,7 +711,6 @@ export function HabitTrackerView() {
         </form>
       </ModalDialog>
 
-      {/* Protected Archive Confirmation Dialog */}
       <ModalDialog
         open={archiveTarget !== null}
         onClose={() => setArchiveTarget(null)}
@@ -557,12 +719,12 @@ export function HabitTrackerView() {
       >
         {archiveTarget && (
           <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-[var(--tone-amber)]">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <p>
-                Habits cannot be deleted to protect your 2027 streak history.
+                Habits cannot be deleted to protect your streak history.
                 Archiving hides <strong>{archiveTarget.title}</strong> from your
-                active list while keeping all past logs intact.
+                active list starting today while keeping all past logs intact.
               </p>
             </div>
             <div className="flex justify-end gap-2">
@@ -577,8 +739,12 @@ export function HabitTrackerView() {
               <button
                 type="button"
                 onClick={async () => {
-                  await toggleArchiveHabit(archiveTarget.id, true);
-                  setArchiveTarget(null);
+                  try {
+                    await toggleArchiveHabit(archiveTarget.id, true);
+                    setArchiveTarget(null);
+                  } catch {
+                    // Banner shows error
+                  }
                 }}
                 className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-500"
               >
@@ -589,7 +755,6 @@ export function HabitTrackerView() {
         )}
       </ModalDialog>
 
-      {/* Quantitative Progress Log Dialog */}
       <ModalDialog
         open={logTarget !== null}
         onClose={() => setLogTarget(null)}
@@ -598,7 +763,8 @@ export function HabitTrackerView() {
         {logTarget && (
           <form onSubmit={handleSaveLog} className="space-y-4">
             <p className="text-xs text-[var(--text-secondary)]">
-              Logging for <strong className="font-mono-num">{selectedDate}</strong>
+              Logging for{" "}
+              <strong className="font-mono-num">{selectedDate}</strong>
             </p>
             <div>
               <label

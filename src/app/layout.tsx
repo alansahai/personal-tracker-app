@@ -16,14 +16,14 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Alan S · 2027 Habit & Goal Tracker",
+  title: "Alan S · Habit & Goal Tracker",
   description:
-    "GitHub-style 365-day habit portfolio, quantitative goal logger, and personal deadline planner.",
+    "GitHub-style multi-year habit portfolio, quantitative goal logger, and personal deadline planner.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Alan 2027",
+    title: "Alan Tracker",
   },
   icons: {
     icon: "/icon.svg",

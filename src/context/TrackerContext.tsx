@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useState,
   useCallback,
+  useMemo,
 } from "react";
 import {
   User,
@@ -13,8 +14,6 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
 } from "firebase/auth";
 import {
@@ -28,27 +27,80 @@ import {
   getDoc,
   query,
   orderBy,
+  where,
+  runTransaction,
+  increment,
+  onSnapshotsInSync,
 } from "firebase/firestore";
 import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
-  UserProfile,
+  CURRENT_SCHEMA_VERSION,
+  DayNote,
+  Goal,
   Habit,
-  DayLog,
-  HabitLogEntry,
+  HabitLog,
+  JournalMood,
+  MAX_REST_DAYS_PER_MONTH,
   PlannerTask,
+  RestDay,
+  UserProfile,
+  WeeklyReview,
+  YearSummary,
 } from "@/types/tracker";
-import { toLocalDateKey } from "@/lib/dates";
+import {
+  deriveAvailableYears,
+  getNextRecurringDeadline,
+  toLocalDateKey,
+} from "@/lib/dates";
+import {
+  normalizeDayNote,
+  normalizeGoal,
+  normalizeHabit,
+  normalizeHabitLog,
+  normalizeProfile,
+  normalizeRestDay,
+  normalizeTask,
+  normalizeWeeklyReview,
+  normalizeYearSummary,
+} from "@/lib/schemas";
+import {
+  buildHabitLogDocId,
+  computeYearSummary,
+  HabitLogsByDate,
+  RestDaysByDate,
+} from "@/lib/scoring";
+import {
+  BackupImportResult,
+  importBackupToFirestore,
+  parseAndValidateBackupJson,
+} from "@/lib/backup";
+import {
+  executeMigrationPlan,
+  generateFirestoreMigrationDryRun,
+  MigrationDryRunReport,
+} from "@/lib/migration";
+
+const CURRENT_YEAR = new Date().getFullYear();
 
 const DEFAULT_PROFILE: UserProfile = {
+  schemaVersion: CURRENT_SCHEMA_VERSION,
   displayName: "Alan S",
   handle: "@alansahai",
   motto:
-    "Small daily commits build extraordinary years. 365 days of relentless focus.",
+    "Small daily commits build extraordinary years. Compounding every single day.",
   heatmapTheme: "github-green",
   colorMode: "dark",
-  targetYear: 2027,
+  targetYear: CURRENT_YEAR,
+  yearSettings: {},
   createdAt: new Date().toISOString(),
 };
+
+export type SyncStatus = "synced" | "syncing" | "offline";
+
+export interface UndoActionState {
+  label: string;
+  undo: () => Promise<void>;
+}
 
 interface TrackerContextValue {
   user: User | null;
@@ -57,31 +109,82 @@ interface TrackerContextValue {
   dataLoading: boolean;
   dataError: string | null;
   clearDataError: () => void;
+  syncStatus: SyncStatus;
+  undoAction: UndoActionState | null;
+  runUndo: () => Promise<void>;
+  dismissUndo: () => void;
+  selectedYear: number;
+  setSelectedYear: (y: number) => void;
+  availableYears: number[];
+  yearSummaries: Record<number, YearSummary>;
+  saveYearSummary: (year: number) => Promise<void>;
   profile: UserProfile;
   habits: Habit[];
-  logsByDate: Record<string, DayLog>;
+  habitLogs: HabitLog[];
+  logsByDate: HabitLogsByDate;
+  restDays: RestDay[];
+  restDaysByDate: RestDaysByDate;
+  toggleRestDay: (dateKey: string, reason?: string) => Promise<void>;
   tasks: PlannerTask[];
+  goals: Goal[];
   signInWithGoogle: () => Promise<void>;
-  signInWithEmail: (email: string, password: string) => Promise<void>;
-  signUpWithEmail: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
   addHabit: (
-    habit: Omit<Habit, "id" | "createdAt" | "updatedAt" | "archived">
+    habit: Omit<
+      Habit,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt" | "archived" | "archivedAt"
+    >
   ) => Promise<void>;
   updateHabit: (id: string, updates: Partial<Habit>) => Promise<void>;
   toggleArchiveHabit: (id: string, archived: boolean) => Promise<void>;
-  logHabitForDate: (
+  setHabitLogValue: (
     dateKey: string,
-    habitId: string,
-    entry: Omit<HabitLogEntry, "updatedAt">
+    habit: Habit,
+    value: number,
+    note?: string
+  ) => Promise<void>;
+  incrementHabitLogValue: (
+    dateKey: string,
+    habit: Habit,
+    delta: number,
+    note?: string
   ) => Promise<void>;
   addTask: (
-    task: Omit<PlannerTask, "id" | "createdAt" | "completed" | "completedAt">
+    task: Omit<
+      PlannerTask,
+      | "id"
+      | "schemaVersion"
+      | "createdAt"
+      | "completed"
+      | "completedAt"
+      | "completedDate"
+    >
   ) => Promise<void>;
   updateTask: (id: string, updates: Partial<PlannerTask>) => Promise<void>;
   toggleTaskComplete: (id: string, completed: boolean) => Promise<void>;
+  snoozeTask: (id: string, snoozedUntil: string | null) => Promise<void>;
+  toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
+  addGoal: (
+    goal: Omit<Goal, "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed">
+  ) => Promise<void>;
+  updateGoal: (id: string, updates: Partial<Goal>) => Promise<void>;
+  toggleGoalMilestone: (goalId: string, milestoneId: string) => Promise<void>;
+  deleteGoal: (id: string) => Promise<void>;
+  weeklyReviews: Record<string, WeeklyReview>;
+  saveWeeklyReview: (review: Omit<WeeklyReview, "updatedAt">) => Promise<void>;
+  dayNotes: Record<string, DayNote>;
+  saveDayNote: (
+    dateKey: string,
+    note: string,
+    mood: JournalMood | null
+  ) => Promise<void>;
+  runMigrationDryRun: () => Promise<MigrationDryRunReport>;
+  applyMigration: (
+    plan: MigrationDryRunReport
+  ) => Promise<{ writtenOps: number; skippedLogs: number }>;
+  importBackupJson: (rawJson: string) => Promise<BackupImportResult>;
 }
 
 const TrackerContext = createContext<TrackerContextValue | null>(null);
@@ -90,13 +193,18 @@ function getUserEmail(u: User): string {
   return (u.email || u.providerData?.[0]?.email || "").trim().toLowerCase();
 }
 
+function isAuthorizedUser(u: User | null): boolean {
+  if (!u) return false;
+  return getUserEmail(u) === ALLOWED_EMAIL && u.emailVerified === true;
+}
+
 function formatFirestoreError(err: unknown): string {
   const code =
     typeof err === "object" && err !== null && "code" in err
       ? String((err as { code: unknown }).code)
       : "";
   if (code === "permission-denied") {
-    return "Firestore permission denied. Make sure you published the updated firestore.rules in Firebase Console.";
+    return "Firestore permission denied. Verify you signed in with Google (verified email) and published the latest firestore.rules.";
   }
   if (code === "unavailable") {
     return "Firestore is currently offline or unreachable. Changes will sync once reconnected.";
@@ -111,11 +219,108 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
+  const [selectedYear, setSelectedYear] = useState<number>(CURRENT_YEAR);
   const [habits, setHabits] = useState<Habit[]>([]);
-  const [logsByDate, setLogsByDate] = useState<Record<string, DayLog>>({});
+  const [habitLogs, setHabitLogs] = useState<HabitLog[]>([]);
+  const [restDays, setRestDays] = useState<RestDay[]>([]);
+  const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [weeklyReviews, setWeeklyReviews] = useState<Record<string, WeeklyReview>>({});
+  const [dayNotes, setDayNotes] = useState<Record<string, DayNote>>({});
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [hasPendingWrites, setHasPendingWrites] = useState<boolean>(false);
+  const [undoAction, setUndoAction] = useState<UndoActionState | null>(null);
 
   const clearDataError = useCallback(() => setDataError(null), []);
+
+  const restDaysByDate = useMemo<RestDaysByDate>(() => {
+    const map: RestDaysByDate = {};
+    for (const r of restDays) {
+      map[r.date] = r;
+    }
+    return map;
+  }, [restDays]);
+
+  const syncStatus: SyncStatus = !isOnline
+    ? "offline"
+    : hasPendingWrites
+    ? "syncing"
+    : "synced";
+
+  const pushUndo = useCallback((action: UndoActionState) => {
+    setUndoAction(action);
+  }, []);
+
+  const dismissUndo = useCallback(() => setUndoAction(null), []);
+
+  const runUndo = useCallback(async () => {
+    if (!undoAction) return;
+    const fn = undoAction.undo;
+    setUndoAction(null);
+    await fn();
+  }, [undoAction]);
+
+  // Auto-expire undo toast after 8 seconds
+  useEffect(() => {
+    if (!undoAction) return;
+    const timer = setTimeout(() => setUndoAction(null), 8000);
+    return () => clearTimeout(timer);
+  }, [undoAction]);
+
+  // Online / Offline connectivity listener
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setIsOnline(navigator.onLine);
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  const availableYears = useMemo(() => {
+    const dateKeys: string[] = [
+      ...habits.map((h) => h.startDate),
+      ...habitLogs.map((l) => l.date),
+      ...tasks.map((t) => t.deadline),
+    ];
+    const configuredYears = Object.keys(profile.yearSettings || {})
+      .map(Number)
+      .filter((n) => !Number.isNaN(n));
+    return deriveAvailableYears({
+      currentYear: new Date().getFullYear(),
+      targetYear: profile.targetYear,
+      dateKeys,
+      summaryYears: Object.keys(yearSummaries).map(Number),
+      configuredYears: [
+        ...configuredYears,
+        ...goals.map((g) => g.year),
+        selectedYear,
+      ],
+    });
+  }, [
+    habits,
+    habitLogs,
+    tasks,
+    goals,
+    profile.targetYear,
+    profile.yearSettings,
+    yearSummaries,
+    selectedYear,
+  ]);
+
+  const logsByDate = useMemo<HabitLogsByDate>(() => {
+    const map: HabitLogsByDate = {};
+    for (const log of habitLogs) {
+      if (!map[log.date]) map[log.date] = {};
+      map[log.date][log.habitId] = log;
+    }
+    return map;
+  }, [habitLogs]);
 
   // Apply color-scheme to :root
   useEffect(() => {
@@ -127,14 +332,37 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [profile.colorMode]);
 
-  // Register PWA service worker
+  // Register PWA service worker with immediate update check & reload on controllerchange
+  // so stale cached tabs never continue attempting writes to legacy logs/.
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+
+    let reloaded = false;
+    const onControllerChange = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
+    navigator.serviceWorker.addEventListener(
+      "controllerchange",
+      onControllerChange
+    );
+
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
+
+    return () => {
+      navigator.serviceWorker.removeEventListener(
+        "controllerchange",
+        onControllerChange
+      );
+    };
   }, []);
 
-  // Handle redirect auth + auth state listener (strictly locked to ALLOWED_EMAIL)
+  // Handle redirect auth + auth state listener (Google-only, emailVerified required)
   useEffect(() => {
     let active = true;
     let redirectDone = false;
@@ -142,13 +370,15 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
     const finalize = async (u: User | null) => {
       if (!active) return;
-      if (u && getUserEmail(u) !== ALLOWED_EMAIL) {
+      if (u && !isAuthorizedUser(u)) {
+        const reason =
+          getUserEmail(u) !== ALLOWED_EMAIL
+            ? `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
+            : "Access denied. A verified Google account email is required.";
         await firebaseSignOut(auth);
         if (!active) return;
         setUser(null);
-        setAuthError(
-          `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
-        );
+        setAuthError(reason);
         setAuthLoading(false);
         return;
       }
@@ -162,11 +392,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       .then(async (res) => {
         if (!active) return;
         if (res?.user) {
-          if (getUserEmail(res.user) !== ALLOWED_EMAIL) {
+          if (!isAuthorizedUser(res.user)) {
             await firebaseSignOut(auth);
             setUser(null);
             setAuthError(
-              `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
+              `Access denied. Only verified ${ALLOWED_EMAIL} is authorized.`
             );
           } else {
             setUser(res.user);
@@ -197,17 +427,19 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Seed initial user profile & "No Junk Food Today" habit deterministically on first login
+  // Seed initial user profile & "No Junk Food Today" habit deterministically on brand-new user
   const ensureInitialSeed = useCallback(async (uid: string) => {
     try {
       const userRef = doc(db, "users", uid);
       const snap = await getDoc(userRef);
       if (!snap.exists()) {
         const now = new Date().toISOString();
+        const todayKey = toLocalDateKey(new Date());
         await setDoc(
           userRef,
           {
             ...DEFAULT_PROFILE,
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             createdAt: now,
           },
           { merge: true }
@@ -222,14 +454,17 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         await setDoc(
           seedHabitRef,
           {
+            schemaVersion: CURRENT_SCHEMA_VERSION,
             title: "No Junk Food Today",
             description: "Stay clean on nutrition — zero processed junk food.",
             type: "boolean",
             unit: "day",
             minTarget: 1,
             stretchTarget: 1,
+            startDate: todayKey,
             pinned: true,
             archived: false,
+            archivedAt: null,
             createdAt: now,
             updatedAt: now,
           },
@@ -241,12 +476,18 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Firestore real-time listeners
+  // Core user/habits/tasks/restDays/yearSummaries listeners (independent of selectedYear)
   useEffect(() => {
     if (!user) {
       setHabits([]);
-      setLogsByDate({});
+      setHabitLogs([]);
+      setRestDays([]);
+      setYearSummaries({});
       setTasks([]);
+      setGoals([]);
+      setWeeklyReviews({});
+      setDayNotes({});
+      setHasPendingWrites(false);
       setDataError(null);
       return;
     }
@@ -262,11 +503,20 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setDataLoading(false);
     };
 
+    const unsubSync = onSnapshotsInSync(db, () => {
+      setHasPendingWrites(false);
+    });
+
     const unsubProfile = onSnapshot(
       doc(db, "users", uid),
       (snap) => {
         if (snap.exists()) {
-          setProfile({ ...DEFAULT_PROFILE, ...(snap.data() as UserProfile) });
+          setProfile(
+            normalizeProfile(
+              snap.data() as Record<string, unknown>,
+              DEFAULT_PROFILE
+            )
+          );
         }
         setDataLoading(false);
       },
@@ -275,47 +525,166 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
     const unsubHabits = onSnapshot(
       query(collection(db, "users", uid, "habits"), orderBy("createdAt", "asc")),
+      { includeMetadataChanges: true },
       (snap) => {
-        const list: Habit[] = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<Habit, "id">),
-        }));
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: Habit[] = snap.docs.map((d) =>
+          normalizeHabit(d.id, d.data() as Record<string, unknown>)
+        );
         setHabits(list);
       },
       handleSnapError
     );
 
-    const unsubLogs = onSnapshot(
-      collection(db, "users", uid, "logs"),
+    const unsubRestDays = onSnapshot(
+      collection(db, "users", uid, "restDays"),
       (snap) => {
-        const map: Record<string, DayLog> = {};
-        snap.docs.forEach((d) => {
-          map[d.id] = { date: d.id, ...(d.data() as Omit<DayLog, "date">) };
-        });
-        setLogsByDate(map);
+        const list: RestDay[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeRestDay(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setRestDays(list);
+      },
+      handleSnapError
+    );
+
+    const unsubSummaries = onSnapshot(
+      collection(db, "users", uid, "yearSummaries"),
+      (snap) => {
+        const map: Record<number, YearSummary> = {};
+        for (const d of snap.docs) {
+          const parsed = normalizeYearSummary(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) map[parsed.year] = parsed;
+        }
+        setYearSummaries(map);
       },
       handleSnapError
     );
 
     const unsubTasks = onSnapshot(
       query(collection(db, "users", uid, "tasks"), orderBy("deadline", "asc")),
+      { includeMetadataChanges: true },
       (snap) => {
-        const list: PlannerTask[] = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<PlannerTask, "id">),
-        }));
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: PlannerTask[] = snap.docs.map((d) =>
+          normalizeTask(d.id, d.data() as Record<string, unknown>)
+        );
         setTasks(list);
       },
       handleSnapError
     );
 
+    const unsubGoals = onSnapshot(
+      query(collection(db, "users", uid, "goals"), orderBy("year", "asc")),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: Goal[] = snap.docs.map((d) =>
+          normalizeGoal(d.id, d.data() as Record<string, unknown>)
+        );
+        setGoals(list);
+      },
+      handleSnapError
+    );
+
+    const unsubWeeklyReviews = onSnapshot(
+      collection(db, "users", uid, "weeklyReviews"),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const map: Record<string, WeeklyReview> = {};
+        for (const d of snap.docs) {
+          const parsed = normalizeWeeklyReview(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) map[parsed.weekKey] = parsed;
+        }
+        setWeeklyReviews(map);
+      },
+      handleSnapError
+    );
+
     return () => {
+      unsubSync();
       unsubProfile();
       unsubHabits();
-      unsubLogs();
+      unsubRestDays();
+      unsubSummaries();
       unsubTasks();
+      unsubGoals();
+      unsubWeeklyReviews();
     };
   }, [user, ensureInitialSeed]);
+
+  // Year-scoped habitLogs listener to bound Firestore reads across multi-year usage
+  // Includes December of selectedYear - 1 so New Year's streaks compute accurately.
+  useEffect(() => {
+    if (!user) return;
+    const uid = user.uid;
+    const startBound = `${selectedYear - 1}-12-01`;
+    const endBound = `${selectedYear}-12-31`;
+
+    const unsubHabitLogs = onSnapshot(
+      query(
+        collection(db, "users", uid, "habitLogs"),
+        where("date", ">=", startBound),
+        where("date", "<=", endBound)
+      ),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: HabitLog[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeHabitLog(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setHabitLogs(list);
+      },
+      (err) => {
+        setDataError(formatFirestoreError(err));
+      }
+    );
+
+    const unsubDayNotes = onSnapshot(
+      query(
+        collection(db, "users", uid, "dayNotes"),
+        where("date", ">=", startBound),
+        where("date", "<=", endBound)
+      ),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const map: Record<string, DayNote> = {};
+        for (const d of snap.docs) {
+          const parsed = normalizeDayNote(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) map[parsed.date] = parsed;
+        }
+        setDayNotes(map);
+      },
+      (err) => {
+        setDataError(formatFirestoreError(err));
+      }
+    );
+
+    return () => {
+      unsubHabitLogs();
+      unsubDayNotes();
+    };
+  }, [user, selectedYear]);
 
   const signInWithGoogle = async () => {
     setAuthError(null);
@@ -325,10 +694,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       const res = await signInWithPopup(auth, googleProvider);
-      if (getUserEmail(res.user) !== ALLOWED_EMAIL) {
+      if (!isAuthorizedUser(res.user)) {
         await firebaseSignOut(auth);
         throw new Error(
-          `Access denied. Only ${ALLOWED_EMAIL} is authorized to access this tracker.`
+          `Access denied. Only verified ${ALLOWED_EMAIL} is authorized to access this tracker.`
         );
       }
     } catch (err: unknown) {
@@ -350,55 +719,49 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signInWithEmail = async (email: string, password: string) => {
-    setAuthError(null);
-    if (email.trim().toLowerCase() !== ALLOWED_EMAIL) {
-      throw new Error(
-        `Access denied. Only ${ALLOWED_EMAIL} is authorized to sign in.`
-      );
-    }
-    await signInWithEmailAndPassword(auth, email.trim(), password);
-  };
-
-  const signUpWithEmail = async (email: string, password: string) => {
-    setAuthError(null);
-    if (email.trim().toLowerCase() !== ALLOWED_EMAIL) {
-      throw new Error(
-        `Access denied. Only ${ALLOWED_EMAIL} is authorized to register.`
-      );
-    }
-    await createUserWithEmailAndPassword(auth, email.trim(), password);
-  };
-
   const signOut = async () => {
     await firebaseSignOut(auth);
   };
 
-  const runWrite = async (fn: () => Promise<void>) => {
+  const runWrite = async <T,>(fn: () => Promise<T>): Promise<T> => {
     try {
       setDataError(null);
-      await fn();
+      return await fn();
     } catch (err) {
-      setDataError(formatFirestoreError(err));
+      const msg = formatFirestoreError(err);
+      setDataError(msg);
+      throw new Error(msg);
     }
   };
 
   const updateProfile = async (updates: Partial<UserProfile>) => {
     if (!user) return;
     await runWrite(() =>
-      setDoc(doc(db, "users", user.uid), updates, { merge: true })
+      setDoc(
+        doc(db, "users", user.uid),
+        {
+          ...updates,
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+        },
+        { merge: true }
+      )
     );
   };
 
   const addHabit = async (
-    habit: Omit<Habit, "id" | "createdAt" | "updatedAt" | "archived">
+    habit: Omit<
+      Habit,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt" | "archived" | "archivedAt"
+    >
   ) => {
     if (!user) return;
     const now = new Date().toISOString();
     await runWrite(async () => {
       await addDoc(collection(db, "users", user.uid, "habits"), {
         ...habit,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
         archived: false,
+        archivedAt: null,
         createdAt: now,
         updatedAt: now,
       });
@@ -410,6 +773,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     await runWrite(() =>
       updateDoc(doc(db, "users", user.uid, "habits", id), {
         ...updates,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
         updatedAt: new Date().toISOString(),
       })
     );
@@ -418,11 +782,15 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const toggleArchiveHabit = async (id: string, archived: boolean) => {
     if (!user) return;
     const payload: {
+      schemaVersion: number;
       archived: boolean;
+      archivedAt: string | null;
       updatedAt: string;
       pinned?: boolean;
     } = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
       archived,
+      archivedAt: archived ? toLocalDateKey(new Date()) : null,
       updatedAt: new Date().toISOString(),
     };
     if (archived) {
@@ -433,29 +801,78 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const logHabitForDate = async (
+  /**
+   * Sets a habit log's value for `dateKey` atomically via Firestore transaction,
+   * snapshotting `minTarget` and `stretchTarget` without storing a separate `completed` field.
+   */
+  const setHabitLogValue = async (
     dateKey: string,
-    habitId: string,
-    entry: Omit<HabitLogEntry, "updatedAt">
+    habit: Habit,
+    value: number,
+    note?: string
   ) => {
     if (!user) return;
     const key = dateKey || toLocalDateKey(new Date());
+    const docId = buildHabitLogDocId(key, habit.id);
+    const logRef = doc(db, "users", user.uid, "habitLogs", docId);
     const now = new Date().toISOString();
-    const logRef = doc(db, "users", user.uid, "logs", key);
+    const safeValue = Math.max(0, value);
+    const minSnap = Math.max(1, habit.minTarget);
+    const stretchSnap = Math.max(minSnap, habit.stretchTarget);
+
+    await runWrite(() =>
+      runTransaction(db, async (tx) => {
+        const snap = await tx.get(logRef);
+        const existingNote =
+          snap.exists() && typeof snap.data().note === "string"
+            ? snap.data().note
+            : "";
+        tx.set(logRef, {
+          schemaVersion: 2,
+          habitId: habit.id,
+          date: key,
+          habitType: habit.type,
+          value: safeValue,
+          minTargetSnapshot: minSnap,
+          stretchTargetSnapshot: stretchSnap,
+          note: note !== undefined ? note : existingNote,
+          updatedAt: now,
+        });
+      })
+    );
+  };
+
+  /**
+   * Atomically increments a habit log's numeric value across concurrent devices
+   * using Firestore `increment(delta)` without ever touching a separate `completed` field.
+   */
+  const incrementHabitLogValue = async (
+    dateKey: string,
+    habit: Habit,
+    delta: number,
+    note?: string
+  ) => {
+    if (!user || delta <= 0) return;
+    const key = dateKey || toLocalDateKey(new Date());
+    const docId = buildHabitLogDocId(key, habit.id);
+    const logRef = doc(db, "users", user.uid, "habitLogs", docId);
+    const now = new Date().toISOString();
+    const minSnap = Math.max(1, habit.minTarget);
+    const stretchSnap = Math.max(minSnap, habit.stretchTarget);
+
     await runWrite(() =>
       setDoc(
         logRef,
         {
+          schemaVersion: 2,
+          habitId: habit.id,
           date: key,
+          habitType: habit.type,
+          value: increment(delta),
+          minTargetSnapshot: minSnap,
+          stretchTargetSnapshot: stretchSnap,
+          ...(note !== undefined ? { note } : {}),
           updatedAt: now,
-          entries: {
-            [habitId]: {
-              completed: entry.completed,
-              value: entry.value,
-              note: entry.note ?? "",
-              updatedAt: now,
-            },
-          },
         },
         { merge: true }
       )
@@ -463,14 +880,24 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addTask = async (
-    task: Omit<PlannerTask, "id" | "createdAt" | "completed" | "completedAt">
+    task: Omit<
+      PlannerTask,
+      | "id"
+      | "schemaVersion"
+      | "createdAt"
+      | "completed"
+      | "completedAt"
+      | "completedDate"
+    >
   ) => {
     if (!user) return;
     await runWrite(async () => {
       await addDoc(collection(db, "users", user.uid, "tasks"), {
         ...task,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
         completed: false,
         completedAt: null,
+        completedDate: null,
         createdAt: new Date().toISOString(),
       });
     });
@@ -479,23 +906,339 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const updateTask = async (id: string, updates: Partial<PlannerTask>) => {
     if (!user) return;
     await runWrite(() =>
-      updateDoc(doc(db, "users", user.uid, "tasks", id), updates)
+      updateDoc(doc(db, "users", user.uid, "tasks", id), {
+        ...updates,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      })
     );
+  };
+
+  const toggleRestDay = async (dateKey: string, reason = "Planned rest") => {
+    if (!user) return;
+    const existing = restDaysByDate[dateKey];
+    const ref = doc(db, "users", user.uid, "restDays", dateKey);
+    if (existing) {
+      await runWrite(() => deleteDoc(ref));
+      pushUndo({
+        label: `Removed rest day (${dateKey})`,
+        undo: () => runWrite(() => setDoc(ref, existing)),
+      });
+      return;
+    }
+
+    const monthPrefix = dateKey.slice(0, 7);
+    const usedThisMonth = restDays.filter((r) =>
+      r.date.startsWith(monthPrefix)
+    ).length;
+    if (usedThisMonth >= MAX_REST_DAYS_PER_MONTH) {
+      const msg = `Rest day limit reached: max ${MAX_REST_DAYS_PER_MONTH} rest days per month.`;
+      setDataError(msg);
+      throw new Error(msg);
+    }
+
+    const payload: RestDay = {
+      date: dateKey,
+      reason: reason.trim() || "Planned rest",
+      createdAt: new Date().toISOString(),
+    };
+    await runWrite(() => setDoc(ref, payload));
+    pushUndo({
+      label: `Marked ${dateKey} as rest day`,
+      undo: () => runWrite(() => deleteDoc(ref)),
+    });
   };
 
   const toggleTaskComplete = async (id: string, completed: boolean) => {
     if (!user) return;
+    const existing = tasks.find((t) => t.id === id);
+    const prevCompleted = existing?.completed ?? !completed;
+    const prevCompletedAt = existing?.completedAt ?? null;
+    const prevCompletedDate = existing?.completedDate ?? null;
+
+    let spawnedDocId: string | null = null;
+    const nowIso = new Date().toISOString();
+    const todayKey = toLocalDateKey(new Date());
+
+    await runWrite(async () => {
+      await updateDoc(doc(db, "users", user.uid, "tasks", id), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        completed,
+        completedAt: completed ? nowIso : null,
+        completedDate: completed ? todayKey : null,
+      });
+
+      if (
+        completed &&
+        existing?.recurrence &&
+        existing.recurrence !== "none"
+      ) {
+        const nextDeadline = getNextRecurringDeadline(
+          existing.deadline,
+          existing.recurrence
+        );
+        const resetSubtasks = (existing.subtasks || []).map((s) => ({
+          ...s,
+          done: false,
+        }));
+        const createdRef = await addDoc(
+          collection(db, "users", user.uid, "tasks"),
+          {
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            title: existing.title,
+            description: existing.description,
+            priority: existing.priority,
+            tag: existing.tag,
+            deadline: nextDeadline,
+            recurrence: existing.recurrence,
+            snoozedUntil: null,
+            subtasks: resetSubtasks,
+            completed: false,
+            completedAt: null,
+            completedDate: null,
+            createdAt: nowIso,
+          }
+        );
+        spawnedDocId = createdRef.id;
+      }
+    });
+
+    pushUndo({
+      label: completed
+        ? `Completed "${existing?.title || "task"}"`
+        : `Reopened "${existing?.title || "task"}"`,
+      undo: async () => {
+        await runWrite(async () => {
+          await updateDoc(doc(db, "users", user.uid, "tasks", id), {
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            completed: prevCompleted,
+            completedAt: prevCompletedAt,
+            completedDate: prevCompletedDate,
+          });
+          if (spawnedDocId) {
+            await deleteDoc(doc(db, "users", user.uid, "tasks", spawnedDocId));
+          }
+        });
+      },
+    });
+  };
+
+  const snoozeTask = async (id: string, snoozedUntil: string | null) => {
+    if (!user) return;
+    const existing = tasks.find((t) => t.id === id);
+    const prevSnoozed = existing?.snoozedUntil ?? null;
     await runWrite(() =>
       updateDoc(doc(db, "users", user.uid, "tasks", id), {
-        completed,
-        completedAt: completed ? new Date().toISOString() : null,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        snoozedUntil,
+      })
+    );
+    pushUndo({
+      label: snoozedUntil
+        ? `Snoozed "${existing?.title || "task"}" until ${snoozedUntil}`
+        : `Cleared snooze for "${existing?.title || "task"}"`,
+      undo: () =>
+        runWrite(() =>
+          updateDoc(doc(db, "users", user.uid, "tasks", id), {
+            schemaVersion: CURRENT_SCHEMA_VERSION,
+            snoozedUntil: prevSnoozed,
+          })
+        ),
+    });
+  };
+
+  const toggleSubtask = async (taskId: string, subtaskId: string) => {
+    if (!user) return;
+    const existing = tasks.find((t) => t.id === taskId);
+    if (!existing) return;
+    const nextSubtasks = (existing.subtasks || []).map((st) =>
+      st.id === subtaskId ? { ...st, done: !st.done } : st
+    );
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "tasks", taskId), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        subtasks: nextSubtasks,
       })
     );
   };
 
   const deleteTask = async (id: string) => {
     if (!user) return;
+    const snapshot = tasks.find((t) => t.id === id);
     await runWrite(() => deleteDoc(doc(db, "users", user.uid, "tasks", id)));
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted "${snapshot.title}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "tasks", id), rest)
+          ),
+      });
+    }
+  };
+
+  const saveYearSummary = async (year: number) => {
+    if (!user) return;
+    const summary = computeYearSummary(year, habits, logsByDate);
+    await runWrite(() =>
+      setDoc(doc(db, "users", user.uid, "yearSummaries", String(year)), summary)
+    );
+  };
+
+  const addGoal = async (
+    goal: Omit<
+      Goal,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed"
+    >
+  ) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    const cleanMilestones = goal.milestones.map((m) => ({
+      id: m.id,
+      title: m.title,
+      done: m.done,
+      ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+    }));
+    await runWrite(() =>
+      addDoc(collection(db, "users", user.uid, "goals"), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        title: goal.title,
+        description: goal.description,
+        year: goal.year,
+        period: goal.period,
+        targetDate: goal.targetDate,
+        linkedHabitIds: goal.linkedHabitIds,
+        linkedTaskIds: goal.linkedTaskIds,
+        milestones: cleanMilestones,
+        completed: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+  };
+
+  const updateGoal = async (id: string, updates: Partial<Goal>) => {
+    if (!user) return;
+    const payload: Record<string, unknown> = {
+      ...updates,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
+    if (updates.milestones) {
+      payload.milestones = updates.milestones.map((m) => ({
+        id: m.id,
+        title: m.title,
+        done: m.done,
+        ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+      }));
+    }
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "goals", id), payload)
+    );
+  };
+
+  const toggleGoalMilestone = async (goalId: string, milestoneId: string) => {
+    if (!user) return;
+    const existing = goals.find((g) => g.id === goalId);
+    if (!existing) return;
+    const nextMilestones = existing.milestones.map((m) =>
+      m.id === milestoneId
+        ? {
+            id: m.id,
+            title: m.title,
+            done: !m.done,
+            ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+          }
+        : {
+            id: m.id,
+            title: m.title,
+            done: m.done,
+            ...(m.targetDate ? { targetDate: m.targetDate } : {}),
+          }
+    );
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "goals", goalId), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        milestones: nextMilestones,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const deleteGoal = async (id: string) => {
+    if (!user) return;
+    const snapshot = goals.find((g) => g.id === id);
+    await runWrite(() => deleteDoc(doc(db, "users", user.uid, "goals", id)));
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted goal "${snapshot.title}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "goals", id), rest)
+          ),
+      });
+    }
+  };
+
+  const saveWeeklyReview = async (review: Omit<WeeklyReview, "updatedAt">) => {
+    if (!user) return;
+    const payload: WeeklyReview = {
+      ...review,
+      updatedAt: new Date().toISOString(),
+    };
+    await runWrite(() =>
+      setDoc(doc(db, "users", user.uid, "weeklyReviews", review.weekKey), payload)
+    );
+  };
+
+  const saveDayNote = async (
+    dateKey: string,
+    note: string,
+    mood: JournalMood | null
+  ) => {
+    if (!user) return;
+    const cleanNote = note.trim();
+    const ref = doc(db, "users", user.uid, "dayNotes", dateKey);
+    if (!cleanNote && !mood) {
+      await runWrite(() => deleteDoc(ref));
+      return;
+    }
+    const payload: DayNote = {
+      date: dateKey,
+      mood,
+      note: cleanNote,
+      updatedAt: new Date().toISOString(),
+    };
+    await runWrite(() => setDoc(ref, payload));
+  };
+
+  const runMigrationDryRun = async () => {
+    if (!user) {
+      throw new Error("Must be signed in to run migration dry run.");
+    }
+    return runWrite(() =>
+      generateFirestoreMigrationDryRun(db, user.uid, DEFAULT_PROFILE)
+    );
+  };
+
+  const applyMigration = async (plan: MigrationDryRunReport) => {
+    if (!user) {
+      throw new Error("Must be signed in to apply migration.");
+    }
+    return runWrite(() => executeMigrationPlan(db, user.uid, plan));
+  };
+
+  const importBackupJson = async (rawJson: string) => {
+    if (!user) {
+      throw new Error("Must be signed in to import backup.");
+    }
+    const parsed = parseAndValidateBackupJson(rawJson);
+    return runWrite(() =>
+      importBackupToFirestore(db, user.uid, parsed, DEFAULT_PROFILE)
+    );
   };
 
   return (
@@ -507,23 +1250,49 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         dataLoading,
         dataError,
         clearDataError,
+        syncStatus,
+        undoAction,
+        runUndo,
+        dismissUndo,
+        selectedYear,
+        setSelectedYear,
+        availableYears,
+        yearSummaries,
+        saveYearSummary,
         profile,
         habits,
+        habitLogs,
         logsByDate,
+        restDays,
+        restDaysByDate,
+        toggleRestDay,
         tasks,
+        goals,
         signInWithGoogle,
-        signInWithEmail,
-        signUpWithEmail,
         signOut,
         updateProfile,
         addHabit,
         updateHabit,
         toggleArchiveHabit,
-        logHabitForDate,
+        setHabitLogValue,
+        incrementHabitLogValue,
         addTask,
         updateTask,
         toggleTaskComplete,
+        snoozeTask,
+        toggleSubtask,
         deleteTask,
+        addGoal,
+        updateGoal,
+        toggleGoalMilestone,
+        deleteGoal,
+        weeklyReviews,
+        saveWeeklyReview,
+        dayNotes,
+        saveDayNote,
+        runMigrationDryRun,
+        applyMigration,
+        importBackupJson,
       }}
     >
       {children}

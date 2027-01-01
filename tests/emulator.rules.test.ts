@@ -1,0 +1,611 @@
+import fs from "node:fs";
+import path from "node:path";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+} from "vitest";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  RulesTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+import {
+  exportUserDataReadOnly,
+  importBackupToFirestore,
+  parseAndValidateBackupJson,
+} from "@/lib/backup";
+import {
+  executeMigrationPlan,
+  generateFirestoreMigrationDryRun,
+} from "@/lib/migration";
+import { CURRENT_SCHEMA_VERSION, UserProfile } from "@/types/tracker";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore - ESM helper script tested directly against emulator
+import { copyHabitLogsBackToLegacyLogs } from "../scripts/rollback-habitlogs-to-logs.mjs";
+
+const PROJECT_ID = "demo-personal-tracker";
+const OWNER_UID = "alan-uid-1";
+const OWNER_EMAIL = "alansahai123@gmail.com";
+
+const DEFAULT_PROFILE: UserProfile = {
+  schemaVersion: CURRENT_SCHEMA_VERSION,
+  displayName: "Alan S",
+  handle: "@alansahai",
+  motto: "Focus",
+  heatmapTheme: "github-green",
+  colorMode: "dark",
+  targetYear: 2027,
+  createdAt: "2026-12-31T10:00:00.000Z",
+};
+
+let testEnv: RulesTestEnvironment;
+
+function ownerDb() {
+  return testEnv
+    .authenticatedContext(OWNER_UID, {
+      email: OWNER_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+}
+
+function unverifiedOwnerDb() {
+  return testEnv
+    .authenticatedContext(OWNER_UID, {
+      email: OWNER_EMAIL,
+      email_verified: false,
+    })
+    .firestore();
+}
+
+function strangerDb() {
+  return testEnv
+    .authenticatedContext("stranger-uid", {
+      email: "stranger@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+}
+
+describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore & Rollback", () => {
+  beforeAll(async () => {
+    const rules = fs.readFileSync(
+      path.resolve(process.cwd(), "firestore.rules"),
+      "utf8"
+    );
+    const hostPort = process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080";
+    const [host, portStr] = hostPort.split(":");
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules,
+        host,
+        port: Number(portStr) || 8080,
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await testEnv.clearFirestore();
+  });
+
+  afterAll(async () => {
+    await testEnv.cleanup();
+  });
+
+  it("enforces owner email AND email_verified == true", async () => {
+    const profileData = {
+      schemaVersion: 2,
+      displayName: "Alan S",
+      handle: "@alansahai",
+      motto: "Build",
+      heatmapTheme: "github-green",
+      colorMode: "dark",
+      targetYear: 2027,
+      createdAt: "2027-01-01T00:00:00.000Z",
+    };
+
+    await assertSucceeds(
+      setDoc(doc(ownerDb(), "users", OWNER_UID), profileData)
+    );
+    await assertFails(
+      setDoc(doc(unverifiedOwnerDb(), "users", OWNER_UID), profileData)
+    );
+    await assertFails(getDoc(doc(unverifiedOwnerDb(), "users", OWNER_UID)));
+    await assertFails(getDoc(doc(strangerDb(), "users", OWNER_UID)));
+    await assertFails(
+      setDoc(doc(strangerDb(), "users", "stranger-uid"), profileData)
+    );
+    await assertFails(
+      getDoc(doc(testEnv.unauthenticatedContext().firestore(), "users", OWNER_UID))
+    );
+  });
+
+  it("denies habit deletion (recursive rule removed) and validates habit fields", async () => {
+    const db = ownerDb();
+    const habitRef = doc(db, "users", OWNER_UID, "habits", "h1");
+
+    await assertSucceeds(
+      setDoc(habitRef, {
+        schemaVersion: 2,
+        title: "Read Book",
+        description: "Daily reading",
+        type: "count",
+        unit: "pages",
+        minTarget: 3,
+        stretchTarget: 10,
+        startDate: "2027-01-01",
+        pinned: true,
+        archived: false,
+        archivedAt: null,
+        createdAt: "2027-01-01T00:00:00.000Z",
+        updatedAt: "2027-01-01T00:00:00.000Z",
+      })
+    );
+
+    // Deleting a habit MUST be denied by Firestore rules
+    await assertFails(deleteDoc(habitRef));
+
+    // Invalid range: stretchTarget < minTarget must fail
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "habits", "bad1"), {
+        schemaVersion: 2,
+        title: "Bad",
+        description: "",
+        type: "count",
+        unit: "pages",
+        minTarget: 10,
+        stretchTarget: 5,
+        startDate: "2027-01-01",
+        pinned: false,
+        archived: false,
+        archivedAt: null,
+        createdAt: "2027-01-01T00:00:00.000Z",
+        updatedAt: "2027-01-01T00:00:00.000Z",
+      })
+    );
+  });
+
+  it("allows reading and updating existing V1 habits and tasks that lack new fields", async () => {
+    // Seed legacy V1 documents lacking schemaVersion, startDate, archivedAt, completedDate
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore();
+      await setDoc(doc(adminDb, "users", OWNER_UID, "habits", "legacy-h1"), {
+        title: "No Junk Food Today",
+        description: "Legacy habit",
+        type: "boolean",
+        unit: "day",
+        minTarget: 1,
+        stretchTarget: 1,
+        pinned: true,
+        archived: false,
+        createdAt: "2026-12-31T13:30:00.000Z",
+        updatedAt: "2026-12-31T13:30:00.000Z",
+      });
+      await setDoc(doc(adminDb, "users", OWNER_UID, "tasks", "legacy-t1"), {
+        title: "Deploy app",
+        description: "Push to Vercel",
+        priority: "high",
+        tag: "Dev",
+        deadline: "2027-01-02",
+        completed: false,
+        completedAt: null,
+        createdAt: "2026-12-31T13:30:00.000Z",
+      });
+    });
+
+    const db = ownerDb();
+    const hSnap = await assertSucceeds(
+      getDoc(doc(db, "users", OWNER_UID, "habits", "legacy-h1"))
+    );
+    expect(hSnap.exists()).toBe(true);
+
+    // Updating V1 habit (e.g. changing title before migration ran) still succeeds
+    await assertSucceeds(
+      updateDoc(doc(db, "users", OWNER_UID, "habits", "legacy-h1"), {
+        title: "No Junk Food Updated",
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    const tSnap = await assertSucceeds(
+      getDoc(doc(db, "users", OWNER_UID, "tasks", "legacy-t1"))
+    );
+    expect(tSnap.exists()).toBe(true);
+
+    // Updating V1 task without schemaVersion/completedDate still succeeds
+    await assertSucceeds(
+      updateDoc(doc(db, "users", OWNER_UID, "tasks", "legacy-t1"), {
+        completed: true,
+        completedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+  });
+
+  it("enforces habitLogs schema, blocks separate completed field, supports atomic concurrent increment, and freezes legacy logs/", async () => {
+    const db = ownerDb();
+    const deviceB = ownerDb();
+    const logId = "2027-01-01__h1";
+    const refA = doc(db, "users", OWNER_UID, "habitLogs", logId);
+    const refB = doc(deviceB, "users", OWNER_UID, "habitLogs", logId);
+
+    // Separate `completed` field on habitLogs must be rejected by rules
+    await assertFails(
+      setDoc(refA, {
+        schemaVersion: 2,
+        habitId: "h1",
+        date: "2027-01-01",
+        habitType: "count",
+        value: 3,
+        completed: true,
+        minTargetSnapshot: 3,
+        stretchTargetSnapshot: 10,
+        note: "",
+        updatedAt: "2027-01-01T08:00:00.000Z",
+      })
+    );
+
+    // Concurrent atomic increments from two devices without setting `completed`
+    await assertSucceeds(
+      setDoc(
+        refA,
+        {
+          schemaVersion: 2,
+          habitId: "h1",
+          date: "2027-01-01",
+          habitType: "count",
+          value: increment(2),
+          minTargetSnapshot: 3,
+          stretchTargetSnapshot: 10,
+          note: "",
+          updatedAt: "2027-01-01T08:00:00.000Z",
+        },
+        { merge: true }
+      )
+    );
+    await assertSucceeds(
+      setDoc(
+        refB,
+        {
+          schemaVersion: 2,
+          habitId: "h1",
+          date: "2027-01-01",
+          habitType: "count",
+          value: increment(3),
+          minTargetSnapshot: 3,
+          stretchTargetSnapshot: 10,
+          note: "",
+          updatedAt: "2027-01-01T08:01:00.000Z",
+        },
+        { merge: true }
+      )
+    );
+
+    const finalSnap = await getDoc(refA);
+    expect(finalSnap.data()?.value).toBe(5);
+    expect(finalSnap.data()?.completed).toBeUndefined();
+    await assertFails(deleteDoc(refA));
+
+    // Legacy logs/ must be read-only (old cached PWA cannot write to logs/, nor delete it)
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users", OWNER_UID, "logs", "2027-01-01"), {
+        date: "2027-01-01",
+        updatedAt: "2027-01-01T00:00:00.000Z",
+        entries: {
+          h1: { completed: true, value: 3, updatedAt: "2027-01-01T00:00:00.000Z" },
+        },
+      });
+    });
+
+    const legacyRef = doc(db, "users", OWNER_UID, "logs", "2027-01-01");
+    await assertSucceeds(getDoc(legacyRef));
+    await assertFails(
+      setDoc(legacyRef, {
+        date: "2027-01-01",
+        entries: {},
+        updatedAt: "2027-01-01T09:00:00.000Z",
+      })
+    );
+    await assertFails(deleteDoc(legacyRef));
+  });
+
+  it("migrates V1 data idempotently, restores JSON backup with matching counts/values, and copies post-cutover habitLogs back to logs/ without deleting habitLogs/", async () => {
+    // 1. Seed existing V1 production-like data
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminDb = ctx.firestore();
+      await setDoc(doc(adminDb, "users", OWNER_UID), {
+        displayName: "Alan S",
+        handle: "@alansahai",
+        motto: "Focus 2027",
+        heatmapTheme: "github-green",
+        colorMode: "dark",
+        targetYear: 2027,
+        createdAt: "2026-12-31T13:30:00.000Z",
+      });
+      await setDoc(doc(adminDb, "users", OWNER_UID, "habits", "no-junk"), {
+        title: "No Junk Food Today",
+        description: "Zero junk",
+        type: "boolean",
+        unit: "day",
+        minTarget: 1,
+        stretchTarget: 1,
+        pinned: true,
+        archived: false,
+        createdAt: "2026-12-31T13:30:00.000Z",
+        updatedAt: "2026-12-31T13:30:00.000Z",
+      });
+      await setDoc(doc(adminDb, "users", OWNER_UID, "habits", "reading"), {
+        title: "Read Book",
+        description: "Min 3 pages",
+        type: "count",
+        unit: "pages",
+        minTarget: 3,
+        stretchTarget: 10,
+        pinned: true,
+        archived: false,
+        createdAt: "2027-01-01T06:00:00.000Z",
+        updatedAt: "2027-01-01T06:00:00.000Z",
+      });
+      await setDoc(doc(adminDb, "users", OWNER_UID, "logs", "2027-01-01"), {
+        date: "2027-01-01",
+        updatedAt: "2027-01-01T20:00:00.000Z",
+        entries: {
+          "no-junk": {
+            completed: true,
+            value: 1,
+            note: "",
+            updatedAt: "2027-01-01T20:00:00.000Z",
+          },
+          reading: {
+            completed: true,
+            value: 8,
+            note: "Atomic Habits",
+            updatedAt: "2027-01-01T20:00:00.000Z",
+          },
+        },
+      });
+      await setDoc(doc(adminDb, "users", OWNER_UID, "tasks", "t1"), {
+        title: "Finish Phase 1",
+        description: "",
+        priority: "high",
+        tag: "Dev",
+        deadline: "2027-01-03",
+        completed: true,
+        completedAt: "2027-01-01T10:00:00.000Z",
+        createdAt: "2027-01-01T08:00:00.000Z",
+      });
+    });
+
+    const db = ownerDb() as unknown as Parameters<
+      typeof generateFirestoreMigrationDryRun
+    >[0];
+
+    // 2. Dry run + execute idempotent migration
+    const dryRun = await generateFirestoreMigrationDryRun(
+      db,
+      OWNER_UID,
+      DEFAULT_PROFILE
+    );
+    expect(dryRun.summary.habitsToUpgrade).toBe(2);
+    expect(dryRun.summary.logsToCreate).toBe(2);
+    expect(dryRun.summary.tasksToUpgrade).toBe(1);
+
+    const execRes = await executeMigrationPlan(db, OWNER_UID, dryRun);
+    expect(execRes.writtenOps).toBe(6); // 1 profile + 2 habits + 2 habitLogs + 1 task
+
+    // Second run must be completely idempotent (0 writes)
+    const dryRun2 = await generateFirestoreMigrationDryRun(
+      db,
+      OWNER_UID,
+      DEFAULT_PROFILE
+    );
+    expect(dryRun2.summary).toEqual({
+      habitsToUpgrade: 0,
+      logsToCreate: 0,
+      logsSkippedExisting: 2,
+      tasksToUpgrade: 0,
+    });
+
+    // 3. Export backup -> wipe emulator -> restore backup -> compare counts & values
+    const exported = await exportUserDataReadOnly(OWNER_UID, OWNER_EMAIL, db);
+    expect(exported.habits.length).toBe(2);
+    expect(exported.habitLogs.length).toBe(2);
+    expect(exported.logs.length).toBe(1);
+    expect(exported.tasks.length).toBe(1);
+
+    const validated = parseAndValidateBackupJson(JSON.stringify(exported));
+    await testEnv.clearFirestore();
+
+    const dbAfterClear = ownerDb() as unknown as Parameters<
+      typeof importBackupToFirestore
+    >[0];
+    const restoreRes = await importBackupToFirestore(
+      dbAfterClear,
+      OWNER_UID,
+      validated,
+      DEFAULT_PROFILE
+    );
+    expect(restoreRes).toEqual({
+      restoredProfile: true,
+      restoredHabits: 2,
+      restoredHabitLogs: 2,
+      restoredTasks: 1,
+      restoredRestDays: 0,
+      restoredYearSummaries: 0,
+      restoredGoals: 0,
+      restoredWeeklyReviews: 0,
+      restoredDayNotes: 0,
+    });
+
+    const restoredReadingLog = await getDoc(
+      doc(ownerDb(), "users", OWNER_UID, "habitLogs", "2027-01-01__reading")
+    );
+    expect(restoredReadingLog.data()?.value).toBe(8);
+    expect(restoredReadingLog.data()?.minTargetSnapshot).toBe(3);
+    expect(restoredReadingLog.data()?.note).toBe("Atomic Habits");
+
+    // 4. Simulate post-cutover habitLog created only in habitLogs/, then run rollback script
+    await assertSucceeds(
+      setDoc(
+        doc(ownerDb(), "users", OWNER_UID, "habitLogs", "2027-01-02__reading"),
+        {
+          schemaVersion: 2,
+          habitId: "reading",
+          date: "2027-01-02",
+          habitType: "count",
+          value: 12,
+          minTargetSnapshot: 3,
+          stretchTargetSnapshot: 10,
+          note: "Post-cutover reading",
+          updatedAt: "2027-01-02T21:00:00.000Z",
+        }
+      )
+    );
+
+    const hostPort = process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080";
+    const rollbackRes = await copyHabitLogsBackToLegacyLogs({
+      firestoreBase: `http://${hostPort}/v1/projects/${PROJECT_ID}/databases/(default)/documents`,
+      uid: OWNER_UID,
+      token: "owner",
+    });
+    expect(rollbackRes.habitLogsRead).toBe(3);
+    expect(rollbackRes.copiedEntries).toBe(3);
+    expect(rollbackRes.datesUpdated).toBe(2);
+
+    // Verify rollback copied post-cutover log into logs/2027-01-02 AND kept all habitLogs/ intact
+    const rolledBackDay = await getDoc(
+      doc(ownerDb(), "users", OWNER_UID, "logs", "2027-01-02")
+    );
+    expect(rolledBackDay.data()?.entries?.reading?.value).toBe(12);
+    expect(rolledBackDay.data()?.entries?.reading?.completed).toBe(true);
+
+    const remainingV2Logs = await getDocs(
+      collection(ownerDb(), "users", OWNER_UID, "habitLogs")
+    );
+    expect(remainingV2Logs.size).toBe(3);
+  });
+
+  it("enforces Phase 2-4 security rules for restDays, yearSummaries, goals, weeklyReviews, and dayNotes", async () => {
+    const db = ownerDb();
+
+    // restDays valid create & delete allowed; invalid date rejected
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "restDays", "2027-01-15"), {
+        date: "2027-01-15",
+        reason: "Travel",
+        createdAt: "2027-01-15T08:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "restDays", "bad-date"), {
+        date: "bad-date",
+        reason: "Bad",
+        createdAt: "2027-01-15T08:00:00.000Z",
+      })
+    );
+    await assertSucceeds(
+      deleteDoc(doc(db, "users", OWNER_UID, "restDays", "2027-01-15"))
+    );
+
+    // yearSummaries valid create; delete denied
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "yearSummaries", "2027"), {
+        year: 2027,
+        totalCheckIns: 100,
+        activeDays: 90,
+        stretchHits: 20,
+        habitDaysCompleted: { h1: 90 },
+        habitTotalValues: { h1: 400 },
+        updatedAt: "2027-12-31T23:59:00.000Z",
+      })
+    );
+    await assertFails(
+      deleteDoc(doc(db, "users", OWNER_UID, "yearSummaries", "2027"))
+    );
+
+    // goals valid create/update/delete; invalid period rejected
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "goals", "g1"), {
+        schemaVersion: 2,
+        title: "Launch 2027",
+        description: "",
+        year: 2027,
+        period: "Q1",
+        targetDate: "2027-03-31",
+        linkedHabitIds: ["h1"],
+        linkedTaskIds: [],
+        milestones: [{ id: "m1", title: "Ship MVP", done: true }],
+        completed: false,
+        createdAt: "2027-01-01T00:00:00.000Z",
+        updatedAt: "2027-01-02T00:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "goals", "g-bad"), {
+        schemaVersion: 2,
+        title: "Bad period",
+        description: "",
+        year: 2027,
+        period: "Q9",
+        targetDate: "2027-03-31",
+        linkedHabitIds: [],
+        linkedTaskIds: [],
+        milestones: [],
+        completed: false,
+        createdAt: "2027-01-01T00:00:00.000Z",
+        updatedAt: "2027-01-01T00:00:00.000Z",
+      })
+    );
+
+    // weeklyReviews valid key; delete denied
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "weeklyReviews", "2027-W02"), {
+        weekKey: "2027-W02",
+        startKey: "2027-01-11",
+        endKey: "2027-01-17",
+        highlight: "Solid mornings",
+        noteForNextWeek: "Protect Friday",
+        updatedAt: "2027-01-17T20:00:00.000Z",
+      })
+    );
+    await assertFails(
+      deleteDoc(doc(db, "users", OWNER_UID, "weeklyReviews", "2027-W02"))
+    );
+
+    // dayNotes valid create/delete; invalid mood rejected; stranger denied
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "dayNotes", "2027-01-10"), {
+        date: "2027-01-10",
+        mood: "great",
+        note: "Focused day",
+        updatedAt: "2027-01-10T22:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "dayNotes", "2027-01-10"), {
+        date: "2027-01-10",
+        mood: "invalid-mood",
+        note: "Bad mood",
+        updatedAt: "2027-01-10T22:00:00.000Z",
+      })
+    );
+    await assertFails(
+      getDoc(doc(strangerDb(), "users", OWNER_UID, "dayNotes", "2027-01-10"))
+    );
+  });
+});
