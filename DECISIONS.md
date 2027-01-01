@@ -34,9 +34,28 @@
    - Why: Zero extra Firestore writes during focus work while surviving refreshes, mobile backgrounding, and app switching via wall-clock subtraction.
 
 10. **Goals, Weekly Reviews, & Daily Journal Collections (Phase 4)**
-    - Choice: Store `goals/{goalId}`, `weeklyReviews/{YYYY-Www}`, and year-scoped `dayNotes/{YYYY-MM-DD}` under `users/{uid}` with strict Zod normalizers and explicit per-collection security rules (no recursive `{document=**}`).
+    - Choice: Store `goals/{goalId}`, `weeklyReviews/{YYYY-Www}`, and `dayNotes/{YYYY-MM-DD}` under `users/{uid}` with strict Zod normalizers and explicit per-collection security rules (no recursive `{document=**}`).
     - Why: Keeps insights, milestones, pacing (`on track` / `behind`), and journaling isolated, schema-validated, and exportable without touching legacy collections or adding paid services.
 
 11. **RFC 5545 `.ics` Calendar Export & Native/Fallback PWA Install (Phase 4)**
     - Choice: Generate valid `.ics` feeds client-side from active `PlannerTask` items with CRLF line folding and exclusive all-day `DTEND` bounds; register a global `beforeinstallprompt` listener on app shell boot plus cross-browser Android/iOS install guidance when native prompt isn't surfaced.
 
+12. **Uncluttered 360px Navigation & Portfolio Privacy Isolation (Personal OS Modules)**
+    - Choice: Keep the mobile bottom bar focused on 4 primary destinations (`Today`, `Portfolio`, `Habits`, `Planner`) plus a compact `More` sheet (`Projects`, `Expenses`, `Diary`, `Vault`, `Goals`, `Settings`), while desktop exposes compact tab pills and `CommandPalette` (`Ctrl/Cmd+K`) provides instant jump & quick-add actions. Exclude all 4 new modules and project-linked `PlannerTask` items (`!t.projectId`) from signed-out UI and `DashboardView` (`Portfolio`).
+    - Why: Avoids horizontal overflow or cramped tabs on `360px` screens while keeping public-style Portfolio views strictly free of personal project/financial/diary/achievement data.
+
+13. **Single-Source Project Tasks (`PlannerTask.projectId`) & Archive-Only Projects (Feature 1)**
+    - Choice: Store project to-dos and reminders once in `users/{uid}/tasks/{taskId}` using optional `projectId`, `isReminder`, and `reminderMinutesBefore` fields; export `.ics` events with `BEGIN:VALARM` triggers; keep `users/{uid}/projects/{projectId}` archive-only (`allow delete: if false;` in `firestore.rules`).
+    - Why: Guarantees one-to-one real-time sync between Project timelines, Personal Planner, NotificationBar, Today urgent tasks, and Goal progress without dual-write drift.
+
+14. **Integer Paise Storage & Deterministic Recurring Expenses (Feature 2)**
+    - Choice: Store INR monetary amounts and budgets as integer paise (`amountPaise`, `monthlyBudgetPaise`, per-category budgets) rather than floating-point numbers, explicitly reject card/bank/CVV/IFSC fields in Zod `.strict()` schemas and `firestore.rules`, and materialize due recurring expenses into `expenses/rec_${templateId}__${dateKey}` via idempotent batched writes (`merge: false` only for missing IDs).
+    - Why: Prevents floating-point rounding bugs in budgets/charts, enforces sensitive-field privacy at both client validation and Firestore rule levels, and prevents duplicate recurring charges across tabs or re-syncs.
+
+15. **Non-Destructive Diary Extension Over `dayNotes` (Feature 3)**
+    - Choice: Extend existing `users/{uid}/dayNotes/{YYYY-MM-DD}` (`title`, `note <= 25000`, `tags <= 15`, `prompt`, `mood`) instead of creating a separate collection, load `dayNotes` across years for Calendar / List / Search / `On This Day`, and make `saveDayNote` preserve `title`, `tags`, and `prompt` when short quick-journal forms (`DailyJournalEditor`) update only `note` and `mood`.
+    - Why: Keeps every existing journal entry seamlessly accessible in the full Diary workspace without migration risk or data loss.
+
+16. **Metadata/Links-Only Achievement Vault (Feature 4)**
+    - Choice: Store certificates, patents, hackathons, events, and awards in `users/{uid}/achievements/{id}` with validated `http/https` reference URLs only — no file upload inputs (`<input type="file">`) and no binary storage bucket. Provide client-side plain-text resume formatting.
+    - Why: Zero storage cost, tiny Firestore backup payloads, fast offline access, and simple resume export.

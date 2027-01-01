@@ -1,151 +1,132 @@
-# Phase 1–4 Engineering Report — Alan S · Habit & Goal Tracker
+# Engineering Report — Alan S · 2027 Personal Tracker & Personal OS Modules
 
-Branch: `feat/phase-1-data-integrity`  
-Status: Local implementation and unit verification complete; **no git push, branch merge, production deployment, Firestore rules publish, or live Firebase write was executed.**
+Branch: `feat/personal-os-modules` (branched from `main` `fb6c36a`)  
+Status: Implementation, unit tests, lint, TypeScript check, production build, and live emulator browser QA complete; **no `git push`, branch merge, Vercel deployment, Firestore rules publish, or live Firebase write was executed.**
 
 ---
 
 ## 1. Summary of Completed Work (Done)
 
-### Phase 1 — Data Integrity & Security
-- **Local Date Safety & DST/IST Boundary Logic (`src/lib/dates.ts`)**:
-  - Normalized day keys to wall-clock `YYYY-MM-DD` strings via `toLocalDateKey`, `toDateKeyInTimeZone`, and UTC calendar-day arithmetic (`diffCalendarDays`, `addCalendarDays`, `getIsoWeekBounds`).
-- **Atomic Per-Habit-Per-Day Model & Snapshots (`src/types/tracker.ts`, `src/lib/scoring.ts`, `src/context/TrackerContext.tsx`)**:
-  - Replaced nested day maps in `logs/` with flat `habitLogs/{YYYY-MM-DD}__{habitId}` documents.
-  - Snapshots `minTargetSnapshot` and `stretchTargetSnapshot` onto each `HabitLog` so target edits never rescore historical days.
-  - Derived `completed` and `stretched` purely from numeric `value` against snapshots (`deriveHabitLogStatus`), avoiding drift during concurrent updates (`increment(delta)` / transactions).
-  - Added habit `startDate` and `archivedAt` boundaries so days are scored solely on habits active on that calendar date (`isHabitActiveOnDate`).
-- **Google-Only Verified Auth & Hardened Firestore Rules (`src/components/AuthGate.tsx`, `firestore.rules`, `public/sw.js`)**:
-  - Removed Email/Password sign-in UI and handlers; restricted client + rules to `alansahai123@gmail.com` with `email_verified == true`.
-  - Removed recursive `{document=**}` allow rule; defined explicit per-collection match blocks denying deletes on user profile, `habits`, `habitLogs`, `yearSummaries`, `weeklyReviews`, and `migrations`.
-  - Froze legacy `users/{uid}/logs` read-only (`allow create, update, delete: if false`) while keeping V1 habit/task compatibility for documents missing V2 optional fields.
-  - Bumped PWA service worker cache to `alan-tracker-v2` (`public/sw.js`) and added `controllerchange` reload protection (`src/context/TrackerContext.tsx`) so stale cached clients cannot keep writing to legacy collections.
-- **Schema Validation, Migrations, Backups & Non-Destructive Rollback (`src/lib/schemas.ts`, `src/lib/migration.ts`, `src/lib/backup.ts`, `scripts/`)**:
-  - Added Zod validation and normalizers plus `schemaVersion = 2`.
-  - Implemented idempotent V1-to-V2 dry-run and apply flows (`scripts/migrate-v1-to-v2.mjs`, Settings UI dry-run viewer) displaying assumed `startDate` values and target snapshots before writing.
-  - Added paginated read-only JSON export (`scripts/export-backup.mjs`, `scripts/firestore-rest-helpers.mjs`, Settings JSON/CSV export) and validated JSON restore (`importBackupToFirestore`), extended to cover `restDays`, `yearSummaries`, `goals`, `weeklyReviews`, and `dayNotes`.
-  - Implemented `scripts/rollback-habitlogs-to-logs.mjs` (`copyHabitLogsBackToLegacyLogs`) which copies post-cutover `habitLogs/` entries back into `logs/` without deleting `habitLogs/`.
-- **Emulator Isolation (`src/lib/firebase.ts`, `DECISIONS.md`, `BLOCKED.md`)**:
-  - Isolated local development and tests to `demo-personal-tracker` + local emulators when `NEXT_PUBLIC_USE_EMULATOR=true`.
+### Foundation Already on `main` (Phases 1–4)
+All foundational Phase 1–4 architecture remains intact on this branch:
+- **Phase 1 — Data Integrity & Security**: Local `YYYY-MM-DD` date handling (`src/lib/dates.ts`), atomic `habitLogs/{YYYY-MM-DD}__{habitId}` documents with `minTargetSnapshot`/`stretchTargetSnapshot` and derived completion (`src/lib/scoring.ts`), Google-only verified-email auth & hardened `firestore.rules` (no recursive `{document=**}`, frozen read-only `logs/`), service worker cache `alan-tracker-v2` with update reload, Zod validation, `scripts/export-backup.mjs`, `scripts/migrate-v1-to-v2.mjs` with dry-run, `scripts/rollback-habitlogs-to-logs.mjs`, and emulator isolation (`src/lib/firebase.ts`).
+- **Phase 2 — Future-Proofing**: Dynamic leap-year-aware calendar helpers (`deriveAvailableYears`, `isLeapYear`, `getDaysInYear`), per-year goals/motto (`yearSummaries/{year}`), React Error Boundaries, and `.github/workflows/ci.yml`.
+- **Phase 3 — Daily Use**: `daily | weekdays | weekly_count` habit schedules, bounded rest days (`restDays/{YYYY-MM-DD}`), persistent Firestore cache + live `syncStatus`, `UndoToast`, task recurrence/subtasks/snooze, `0–4` + Rest heatmap legend, dark/light + 3 accent palettes (`github-green`, `ocean-blue`, `amber-fire`), and `docs/web-push-options.md`.
+- **Phase 4 Core Views**: `TodayView`, `FocusTimerBanner` (`localStorage`-backed), `GoalsView` (annual & quarterly pacing), `WeeklyReviewCard`, `DailyJournalEditor`, `CommandPalette`, `.ics` export, and `PwaInstallButton`.
 
-### Phase 2 — Future-Proofing
-- **Multi-Year & Leap-Year Support (`src/lib/dates.ts`, `src/lib/scoring.ts`, `src/components/MonthlyRecapCard.tsx`, `public/manifest.json`)**:
-  - Removed hardcoded year strings and `365`-day denominators; added `isLeapYear`, `getDaysInYear`, and `deriveAvailableYears`.
-  - Added per-year motto/focus metadata (`profile.yearSettings`) and persisted `yearSummaries/{year}` rollups (`saveYearSummary`).
-  - Bounded `habitLogs` and `dayNotes` listeners to `[${selectedYear - 1}-12-01, ${selectedYear}-12-31]` so Firestore reads stay capped across years while preserving Dec–Jan streak boundaries.
-- **Reliability & CI (`src/components/ErrorBoundary.tsx`, `src/app/error.tsx`, `src/app/global-error.tsx`, `.github/workflows/ci.yml`)**:
-  - Added React Error Boundaries around each view + root/global error routes and loading skeletons (`src/app/page.tsx`).
-  - Added GitHub Actions workflow running `eslint`, `tsc --noEmit`, `vitest`, emulator build, and `test:emulator` (with Temurin JDK 25 on CI for `firebase-tools` `16.0.1`).
+### Feature 1 — Project Log (Committed `cfb5cd8`, polished `a952bee`)
+- **Projects Collection & Lifecycle (`src/types/tracker.ts`, `src/lib/schemas.ts`, `src/components/ProjectsView.tsx`, `src/context/TrackerContext.tsx`, `firestore.rules`)**:
+  - Added `users/{uid}/projects/{projectId}` with `name`, `description`, `status` (`active | paused | completed | archived`), `startDate`, `deadline`, validated `https/http` `links`, dated `progressNotes` with optional `blocker` text, `archived`, and `archivedAt`.
+  - Archive-only lifecycle (`archiveProject` / `unarchiveProject`; `allow delete: if false;` in `firestore.rules`).
+- **Single-Source Synced Project Tasks, Reminders & `.ics` `VALARM` (`src/components/TaskEditorModal.tsx`, `src/components/TaskPlannerView.tsx`, `src/components/NotificationBar.tsx`, `src/lib/dates.ts`, `src/lib/ics.ts`, `src/components/TodayView.tsx`)**:
+  - Extended `PlannerTask` with optional `projectId`, `isReminder`, and `reminderMinutesBefore`. Each task is stored once in `users/{uid}/tasks/{taskId}` and appears synchronously across **Projects**, **Planner**, **NotificationBar** (`isTaskAlertDue`), and **Today** (`TodayView` deduplicates matching project tags).
+  - Updated `src/lib/ics.ts` so tasks with `isReminder: true` emit RFC 5545 `BEGIN:VALARM` blocks (`TRIGGER:-PT{reminderMinutesBefore}M`). Supports per-project and global `.ics` calendar exports.
+- **Goal Linking & Privacy (`src/lib/goals.ts`, `src/components/GoalsView.tsx`, `src/components/DashboardView.tsx`)**:
+  - Extended `Goal` with `linkedProjectIds`, allowing Goals to link to Projects (`GoalsView` + Project badges).
+  - Kept project tasks (`!t.projectId`) and the Projects module off `DashboardView` (`Portfolio`) and the signed-out gate.
 
-### Phase 3 — Daily Use
-- **Flexible Schedules & Bounded Rest Days (`src/lib/scoring.ts`, `src/components/HabitTrackerView.tsx`, `src/components/QuickLogBar.tsx`, `src/components/ContributionHeatmap.tsx`)**:
-  - Added `daily`, `weekdays`, and `weekly_count` (`N times/week`) habit schedules (`isHabitDueOnDate`, `formatScheduleLabel`).
-  - Added bounded rest days (`restDays/{YYYY-MM-DD}`, `MAX_REST_DAYS_PER_MONTH = 2`) that preserve streaks and display an explicit `R` marker.
-- **Offline Sync Status, Undo, & Task Controls (`src/context/TrackerContext.tsx`, `src/components/UndoToast.tsx`, `src/components/TaskPlannerView.tsx`, `src/components/NotificationBar.tsx`)**:
-  - Configured persistent multi-tab Firestore local cache when not running against the emulator (`persistentLocalCache`).
-  - Exposed live `syncStatus` (`synced | syncing | offline`) in the header bar using `onSnapshotsInSync` and `metadata.hasPendingWrites`.
-  - Added `UndoToast` (8s undo window for task/goal deletions and rest-day toggles), task `recurrence` (`none | daily | weekdays | weekly | monthly`), `subtasks`, and `snoozedUntil`.
-- **Heatmap Legend & Accessible Contrast (`src/components/ContributionHeatmap.tsx`, `src/app/globals.css`, `src/lib/themes.ts`)**:
-  - Added Level `0–4` + Rest (`R`) legend and non-color indicators (center dot on Level 4 stretch, `R` on rest days, `aria-label` descriptions, keyboard arrow navigation).
-  - Normalized CSS color variables via `light-dark(...)` and `--tone-green / --tone-amber / --tone-rose / --tone-sky` across all 3 palettes (`github-green`, `ocean-blue`, `amber-fire`) in dark and light modes.
-- **Web Push Options Documentation (`docs/web-push-options.md`)**:
-  - Documented zero-cost scheduling trade-offs (Vercel Cron Hobby, GitHub Actions Cron, Cloudflare Workers Cron, Local Notification API) without introducing paid services.
+### Feature 2 — Expense Log in INR (Committed `f8621e8`)
+- **Integer Paise Domain & Pure Helpers (`src/types/tracker.ts`, `src/lib/expenses.ts`, `src/lib/schemas.ts`)**:
+  - Added `rupeesInputToPaise`, `paiseToRupeesInput`, `formatInrFromPaise`, `computeDueRecurringExpenses`, `computeMonthlyExpenseSummary`, and RFC-safe `exportExpensesToCsv`.
+  - Stored expenses (`users/{uid}/expenses/{id}`), recurring rules (`users/{uid}/expenseRecurrences/{id}`), and settings/categories/budgets (`users/{uid}/expenseSettings/default`) strictly in integer paise with payment modes limited to `UPI | Cash | Card`.
+  - Explicitly banned financial account fields (`cardNumber`, `accountNumber`, `bankAccount`, `cvv`, `ifsc`, etc.) in strict Zod schemas and `firestore.rules`.
+- **UI, Duplicate-Free Recurrence, Undo & Budgets (`src/components/ExpensesView.tsx`, `src/context/TrackerContext.tsx`)**:
+  - Quick add with INR input, edit modal, `UndoToast` restoration after delete, editable categories, monthly and per-category budget progress bars + over-budget warnings, monthly SVG/bar charts by category & day, payment/category/search filters, CSV download, and duplicate-free batched recurring sync using deterministic IDs (`rec_${templateId}__${dateKey}`).
 
-### Phase 4 — New Features (Implemented in Requested Order)
-1. **Today View (`src/components/TodayView.tsx`, `src/app/page.tsx`)**: Default landing view combining an SVG completion progress ring, due habits with quick log/rest-day toggle, and urgent/overdue tasks with snooze controls.
-2. **Focus Timer (`src/lib/focus-timer.ts`, `src/components/FocusTimerBanner.tsx`)**: Startable from duration (`Minutes`) habits or planner tasks; persists wall-clock timestamps in `localStorage`, recovers accurately across page reloads and app switching (`visibilitychange`), and logs minutes or completes tasks directly on finish.
-3. **Goals & Milestones (`src/lib/goals.ts`, `src/components/GoalsView.tsx`)**: Annual and `Q1–Q4` goals linked to habits, tasks, and interactive milestones with deterministic completion %, elapsed-time pacing (`on_track`, `behind`, `completed`, `upcoming`), and Firestore validation (`goals/{goalId}`).
-5. **Weekly Review & Insights (`src/lib/insights.ts`, `src/components/WeeklyReviewCard.tsx`)**: Purely client-computed weekday consistency (`Mon–Sun`), week-over-week trend delta, recent unexcused streak breaks (excluding Rest Days), top 28-day bottlenecks, carry-over notes, and editable weekly reflections (`weeklyReviews/{YYYY-Www}`).
-6. **Daily Journal (`src/components/DailyJournalEditor.tsx`, `src/components/ContributionHeatmap.tsx`, `src/components/TodayView.tsx`)**: Short daily reflection note (`<= 1000` chars) and optional 5-state mood (`great | good | neutral | low | tough`) persisted in year-scoped `dayNotes/{YYYY-MM-DD}`, opened directly from heatmap day squares or Today View.
-7. **Command Palette & Quick Add (`src/components/CommandPalette.tsx`, `src/app/page.tsx`)**: Global `Ctrl/Cmd+K` shortcut plus mobile/desktop header Quick button to navigate tabs, toggle/increment Today's habits, launch focus timers, or quick-add tasks and habits inline.
-9. **Calendar `.ics` Export (`src/lib/ics.ts`, `src/lib/download.ts`, `src/components/TaskPlannerView.tsx`)**: Generates RFC 5545 `.ics` calendar exports for pending task deadlines (all-day exclusive end dates, timed deadlines, CRLF folding, and `RRULE` support for recurring tasks).
-10. **PWA Install Button on Profile (`src/components/PwaInstallButton.tsx`, `src/components/DashboardView.tsx`, `src/components/SettingsView.tsx`)**: Captures `beforeinstallprompt` from app boot (`initPwaInstallListener`), detects installed standalone mode, triggers native install when supported, and falls back to explicit iOS Safari / Android Chrome install steps.
+### Feature 3 — Dedicated Diary Tab (Committed `89b9ae6`)
+- **Backwards-Compatible Extension of `dayNotes` (`src/types/tracker.ts`, `src/lib/schemas.ts`, `src/context/TrackerContext.tsx`, `firestore.rules`)**:
+  - Extended `DayNote` with optional `title`, `tags` (`<= 15`), `prompt`, and raised `note` limit to `25000` chars while maintaining full backwards compatibility with all existing short journal entries.
+  - Changed `dayNotes` listener to load across all years and updated `saveDayNote(dateKey, note, mood, extra?)` to preserve existing `title`, `tags`, and `prompt` when edited via `DailyJournalEditor`.
+- **Diary Workspace (`src/lib/diary.ts`, `src/components/DiaryView.tsx`, `src/components/DailyJournalEditor.tsx`)**:
+  - Dedicated `Diary` view featuring `850ms` debounced autosave (with `Saving...` / `Autosaved` indicator + manual save flush), one entry per local `YYYY-MM-DD`, Calendar & List views, full-text/tag/mood search, optional curated writing prompts, **On This Day** (`MM-DD` prior-year flashback cards), and a side-by-side **Day Activity** panel displaying completed habits & tasks for the selected date.
+
+### Feature 4 — Achievement Vault (Committed `667b324`)
+- **Links/Metadata-Only Vault (`src/types/tracker.ts`, `src/lib/achievements.ts`, `src/lib/schemas.ts`, `src/components/VaultView.tsx`, `firestore.rules`)**:
+  - Added `users/{uid}/achievements/{id}` for `certificate | patent | hackathon | event | other` entries with `title`, `type`, `date`, `issuer`, `description`, `tags`, and `https/http` reference `links` (**no file uploads**, zero `<input type="file">`).
+  - Built Vault UI with add/edit/delete (+ `UndoToast`), type filters, text/tag search, and plain-text **Resume Export** (`formatAchievementsForResume`) with live preview, one-click clipboard copy, and `.txt` download.
+
+### Cross-Cutting Compliance Across All 4 Features
+- **Backups & Migration Compatibility (`src/lib/backup.ts`, `scripts/export-backup.mjs`, `src/components/SettingsView.tsx`, `tests/schemas-backup-migration.test.ts`)**:
+  - Extended JSON backup export and Firestore backup import cleanly for `projects`, `expenses`, `expenseRecurrences`, `expenseSettings`, updated `dayNotes`, and `achievements`. Older V1/V2 backups without the new collections continue to validate and import cleanly.
+- **Navigation, Command Palette & Mobile `360px` Polish (`src/app/page.tsx`, `src/components/CommandPalette.tsx`)**:
+  - Added compact `More` sheet on mobile keeping bottom navigation uncluttered, plus Command Palette (`Ctrl/Cmd+K` and mobile `Quick` button) quick-add forms and navigation actions for Projects, Expenses, Diary, and Achievements alongside Habits and Tasks.
 
 ---
 
-## 2. Partly Done & Not Done / Blocked Items
+## 2. Partly Done & Not Run Items
 
-### Partly Done
-- **Browser UI Verification**:
-  - Verified `http://localhost:3100` (started strictly with `NEXT_PUBLIC_USE_EMULATOR=true` and `NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-personal-tracker`) across desktop `1280x800` and mobile `360x800`, plus `/manifest.json` (`200 OK`), zero console errors, zero failed network requests, zero horizontal overflow, and zero live Firebase network traffic.
-  - Because Google OAuth sign-in against live Firebase is prohibited locally and local Auth/Firestore Emulators require JDK 25+ (`firebase-tools` `16.0.1`), post-auth interactive tabs (`Today`, `Portfolio`, `Habits`, `Planner`, `Goals`, `Settings`) are verified by TypeScript/unit tests/production build rather than a live signed-in browser click-through.
-
-### Not Done / Remaining Pre-Cutover Items
-- **Firestore Emulator Rules & Integration Suite (`npm run test:emulator`)**: **PASSED (6/6)** on local machine with Temurin JDK `25.0.5.1` (see [BLOCKED.md](file:///d:/SRIT/ALAN%27S%20PERSONAL%20TRACKER/BLOCKED.md)).
-- **Web Push Backend Scheduler**: Intentionally **not implemented** per instructions (`docs/web-push-options.md` only).
-- **Live Push / Merge / Deploy / Rules Publish / Migration**: Intentionally **not executed** per hard safety limits (ready for you to execute following Section 5).
+- **Emulator Security Rules Suite (`npm run test:emulator`) — `NOT RUN ON NEW BRANCH (SANDBOX BLOCKED)`**:
+  - [tests/emulator.rules.test.ts](tests/emulator.rules.test.ts) was updated with rule tests for `projects`, `expenses`, `expenseRecurrences`, `expenseSettings`, extended `dayNotes`, `achievements`, and updated backup assertions.
+  - Because the agent sandbox enforces `http_proxy` / `https_proxy`, Node gRPC calls to `127.0.0.1:8080` fail inside the sandbox (`Code: 14 UNAVAILABLE`). See [BLOCKED.md](file:///d:/SRIT/ALAN%27S%20PERSONAL%20TRACKER/BLOCKED.md). Must be run locally before publishing `firestore.rules`.
+- **Web Push Scheduler**: Intentionally not implemented (`docs/web-push-options.md` documents free scheduling options only).
+- **Live Push / Merge / Deploy / Rules Publish**: Intentionally not executed per hard safety rules.
 
 ---
 
-## 3. Test & Verification Results
+## 3. Latest Verification Results (Executed After Final Edits on `feat/personal-os-modules`)
 
-Latest verification run executed on branch `feat/phase-1-data-integrity` with `NEXT_PUBLIC_USE_EMULATOR=true` and `NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-personal-tracker`:
-- **Unit & Integration Tests (`npm test`)**: **7 test files passed, 32 tests passed (0 failed, 0 skipped)**:
-  - `tests/dates.test.ts` — 8 passed (IST midnight boundaries, leap years, recurring deadlines, ISO week bounds, dynamic year derivation)
-  - `tests/scoring.test.ts` — 7 passed (snapshot scoring, derived completion, active start/archive windows, weekday & `weekly_count` schedules, rest days, year summaries)
-  - `tests/schemas-backup-migration.test.ts` — 7 passed (Zod schemas, dry-run migration inference, CSV/JSON export & validation, REST pagination/rollback helpers, `DayNote`/`WeeklyReview`/`Goal` normalization)
-  - `tests/focus-timer.test.ts` — 1 passed (wall-clock elapsed/pause/completion calculations)
-  - `tests/goals.test.ts` — 5 passed (annual/quarterly bounds, milestone+task pacing, behind detection, `weekly_count` + rest-day habit scoring, upcoming state)
-  - `tests/insights.test.ts` — 2 passed (ISO week boundary keys, weekday consistency, trend delta, streak-break rest-day exclusion)
-  - `tests/ics.test.ts` — 2 passed (all-day leap-day `.ics`, timed midnight crossing, RFC 5545 escaping & `RRULE`)
-- **Emulator Security Rules (`npm run test:emulator`)**: **1 test file passed, 6 tests passed (0 failed, 0 skipped)** (`Temurin-25.0.5.1+2`, `cloud-firestore-emulator-v1.23.0`).
-- **Lint (`npm run lint`)**: Passed (`eslint .`, 0 errors/warnings).
-- **Type Check (`npm exec tsc -- --noEmit`)**: Passed (0 errors).
-- **Production Build (`npm run build`)**: Passed (static routes `/` and `/_not-found` built cleanly).
+*(Exact results from final verification run on `feat/personal-os-modules`:)*
+- **Lint (`npm run lint`)**: Passed (`eslint .`, `0` errors / `0` warnings).
+- **Type Check (`npm exec tsc -- --noEmit`)**: Passed (`0` errors).
+- **Unit & Integration Tests (`npm test`)**: **10 test files passed, 47 tests passed (`0` failed, `0` skipped)**:
+  - `tests/dates.test.ts` (`9` tests)
+  - `tests/scoring.test.ts` (`7` tests)
+  - `tests/schemas-backup-migration.test.ts` (`8` tests — includes Projects, Expenses, Diary, Achievements & legacy backup backward compatibility)
+  - `tests/focus-timer.test.ts` (`1` test)
+  - `tests/goals.test.ts` (`6` tests — includes linked projects)
+  - `tests/insights.test.ts` (`2` tests)
+  - `tests/ics.test.ts` (`3` tests — includes `.ics` `VALARM` reminders)
+  - `tests/expenses.test.ts` (`4` tests)
+  - `tests/diary.test.ts` (`4` tests)
+  - `tests/achievements.test.ts` (`3` tests)
+- **Production Build (`npm run build` with `NEXT_PUBLIC_USE_EMULATOR=true`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-personal-tracker`)**: Passed (`✓ Compiled successfully`, `✓ Generating static pages (4/4)`).
+- **Browser QA Against Local Firebase Auth + Firestore Emulators (`http://127.0.0.1:3100/`, `demo-personal-tracker`)**:
+  - Verified signed-out privacy, verified Google Auth Emulator login (`alansahai123@gmail.com`), Portfolio isolation (after UI polish hiding project-linked tasks on Portfolio and deduplicating project badge in TodayView), Command Palette actions, interactive flows across Projects/Expenses/Diary/Vault, Dark & Light modes + all 3 accent palettes (`1280x800`), and `360x800` mobile layout checks (`0` overflow elements via DOM bounding boxes and screenshots, `0` uncaught JS/page errors).
 
 ---
 
 ## 4. Manual Steps for You
 
-1. **Disable Email/Password Sign-In in Firebase Console**:
-   - Open Firebase Console -> **Authentication -> Sign-in method** -> Disable **Email/Password** (keep only **Google** enabled).
-2. **Confirm Authorized OAuth Domains**:
-   - Verify your Vercel production domain (`alan-personal-tracker-app.vercel.app`) is listed under Firebase Console -> Authentication -> Settings -> **Authorized domains**, and its `/__/auth/handler` redirect URI exists in Google Cloud Console OAuth credentials.
-3. **Review & Push**:
-   - Inspect commits on `feat/phase-1-data-integrity` (`git log main..feat/phase-1-data-integrity`), merge to `main`, and push when ready.
+1. **Run Firestore Emulator Rules Suite Locally Outside Sandbox**:
+   ```powershell
+   npm run test:emulator
+   ```
+   Confirm `tests/emulator.rules.test.ts` passes all cases on your Windows terminal before publishing rules.
+2. **Verify Firebase Auth Console Settings**:
+   - Ensure **Email/Password** provider is disabled and **Google** sign-in + authorized domain `alan-personal-tracker-app.vercel.app` remain active.
+3. **Review Branch Commits Before Merging / Pushing**:
+   ```powershell
+   git log --oneline main..feat/personal-os-modules
+   ```
 
 ---
 
-## 5. Production Cutover & Rollback Checklist
+## 5. Production Deployment & Rollback Order
 
-Follow this exact order to guarantee **zero lost writes** and a **safe non-destructive rollback path**:
+Follow this exact sequence when deploying updates from `feat/personal-os-modules`:
 
-### Safe Cutover Order
-1. **Take Pre-Freeze Backup #1 (Read-Only)**:
+### Pre-Flight & Safe Deployment Order
+1. **Run Local Rule Tests**: Run `npm run test:emulator` locally (`100%` pass required).
+2. **Backup #1 (Read-Only Export)**:
    ```powershell
    node scripts/export-backup.mjs
    ```
-   Confirm the generated JSON file in `backups/` contains all expected habits, logs, and tasks.
-2. **Freeze Legacy `logs/` & Deploy V2 App Code**:
-   - Temporarily deploy an intermediate rule change (or publish `firestore.rules` with `logs/` set to `allow read: if isOwner(userId); allow create, update, delete: if false;` BEFORE full cutover if any stale client could still write to `logs/`).
-   - Deploy the updated Next.js app to Vercel so the new Service Worker (`alan-tracker-v2`) forces old PWA clients to reload and stop writing to `logs/`.
-3. **Take Final Pre-Migration Backup #2**:
+   Also export a JSON backup from Settings in the live app. Keep `backups/` and `keys/` out of git.
+3. **If V1 -> V2 `habitLogs` Migration Has Not Run Yet**:
+   - Freeze legacy `logs/` rule (`allow create, update, delete: if false;` on `users/{uid}/logs/{day}`), take Backup #2 (`node scripts/export-backup.mjs`), deploy app code so PWA service worker updates, run `node scripts/migrate-v1-to-v2.mjs` (dry-run), then `node scripts/migrate-v1-to-v2.mjs --apply`, and verify idempotency.
+   - *(If your live database is already on `habitLogs/` V2, simply proceed with Backup #1 -> Deploy App -> Publish Rules.)*
+4. **Deploy App Code (`main` -> Vercel)**:
+   - Merge `feat/personal-os-modules` into `main` only after reviewing diff, push to GitHub, and verify Vercel deployment succeeds with live Firebase env vars (`NEXT_PUBLIC_USE_EMULATOR` **not** set to `true` in production).
+5. **Publish Updated `firestore.rules`**:
    ```powershell
-   node scripts/export-backup.mjs
+   firebase deploy --only firestore:rules
    ```
-   *(Captures any writes made between Backup #1 and the `logs/` freeze.)*
-4. **Do Not Log in App -> Run Migration Dry-Run**:
-   ```powershell
-   node scripts/migrate-v1-to-v2.mjs
-   ```
-   Inspect printed `assumedStartDate` and target snapshot assumptions for every habit and log entry.
-5. **Apply Migration & Verify**:
-   ```powershell
-   node scripts/migrate-v1-to-v2.mjs --apply
-   ```
-   Re-run dry-run (`node scripts/migrate-v1-to-v2.mjs`) to verify idempotency (`0` remaining upgrades).
-6. **Publish Full Hardened Security Rules**:
-   - Publish `firestore.rules` (`firebase deploy --only firestore:rules`), enabling strict V2 schema rules for `habitLogs/`, `restDays/`, `yearSummaries/`, `goals/`, `weeklyReviews/`, and `dayNotes/`.
-7. **Smoke-Test Production App**:
-   - Sign in with verified Google `alansahai123@gmail.com`, verify Today/Portfolio/Heatmap history, log a test check-in, and download a Settings JSON backup.
+   Enables validated rules for `projects/`, `expenses/`, `expenseRecurrences/`, `expenseSettings/`, extended `dayNotes/`, updated `tasks/` & `goals/`, and `achievements/`, while maintaining `allow delete: if false` on `habits`, `habitLogs`, `projects`, `yearSummaries`, `weeklyReviews`, and `logs`.
+6. **Production Smoke Check**:
+   - Sign in as `alansahai123@gmail.com`, verify Portfolio shows no private module data, and create/reload a test entry in Projects, Expenses, Diary, and Vault.
 
 ### Non-Destructive Rollback Procedure
-If any issue appears after cutover:
-1. **Never delete `users/{uid}/habitLogs/`** — post-cutover logs exist only there.
-2. **Copy Post-Cutover V2 Logs Back into Legacy `logs/`**:
-   ```powershell
-   node scripts/rollback-habitlogs-to-logs.mjs
-   ```
-   *(Reads `habitLogs/` and merges them back into `logs/{YYYY-MM-DD}` cleanly while leaving `habitLogs/` untouched.)*
+1. **Take Backup Snapshot Before Reverting**: Run `node scripts/export-backup.mjs` so no newly created `projects`, `expenses`, `dayNotes`, `achievements`, or `habitLogs` are lost.
+2. **Never Delete `habitLogs/`, `projects/`, `expenses/`, `dayNotes/`, or `achievements/`**: Rollback of app/rules leaves stored documents intact.
 3. **Revert App & Rules**:
-   - Promote the previous Vercel deployment and revert Firestore rules in Firebase Console / Git if rolling back completely to V1.
+   - Promote the previous stable Vercel deployment and restore the previous `firestore.rules` revision if needed (note: if rolling all the way back to V1 before `habitLogs/`, also run `node scripts/rollback-habitlogs-to-logs.mjs` without deleting `habitLogs/`).
