@@ -70,13 +70,10 @@ Status: Local implementation and unit verification complete; **no git push, bran
   - Verified `http://localhost:3100` (started strictly with `NEXT_PUBLIC_USE_EMULATOR=true` and `NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-personal-tracker`) across desktop `1280x800` and mobile `360x800`, plus `/manifest.json` (`200 OK`), zero console errors, zero failed network requests, zero horizontal overflow, and zero live Firebase network traffic.
   - Because Google OAuth sign-in against live Firebase is prohibited locally and local Auth/Firestore Emulators require JDK 25+ (`firebase-tools` `16.0.1`), post-auth interactive tabs (`Today`, `Portfolio`, `Habits`, `Planner`, `Goals`, `Settings`) are verified by TypeScript/unit tests/production build rather than a live signed-in browser click-through.
 
-### Not Done / Blocked
-- **Firestore Emulator Rules & Integration Suite (`npm run test:emulator`)**:
-  - **Status**: `NOT RUN` (see [BLOCKED.md](file:///d:/SRIT/ALAN'S%20PERSONAL%20TRACKER/BLOCKED.md)).
-  - **Reason**: `firebase-tools` `16.0.1` requires Java / JDK 25+ (`firebase-tools no longer supports Java version before 25`). Only JDK 21 (`EclipseAdoptium` `21.0.13.1`) was installed on the machine.
-  - **Coverage written**: Full security rules, legacy V1 doc compatibility, `logs/` freeze, migration idempotency, backup restore round-trip, rollback copy, and Phase 2–4 collections (`restDays`, `yearSummaries`, `goals`, `weeklyReviews`, `dayNotes`) are written in `tests/emulator.rules.test.ts` and typechecked cleanly.
+### Not Done / Remaining Pre-Cutover Items
+- **Firestore Emulator Rules & Integration Suite (`npm run test:emulator`)**: **PASSED (6/6)** on local machine with Temurin JDK `25.0.5.1` (see [BLOCKED.md](file:///d:/SRIT/ALAN%27S%20PERSONAL%20TRACKER/BLOCKED.md)).
 - **Web Push Backend Scheduler**: Intentionally **not implemented** per instructions (`docs/web-push-options.md` only).
-- **Live Push / Merge / Deploy / Rules Publish / Migration**: Intentionally **not executed** per hard safety limits.
+- **Live Push / Merge / Deploy / Rules Publish / Migration**: Intentionally **not executed** per hard safety limits (ready for you to execute following Section 5).
 
 ---
 
@@ -91,28 +88,20 @@ Latest verification run executed on branch `feat/phase-1-data-integrity` with `N
   - `tests/goals.test.ts` — 5 passed (annual/quarterly bounds, milestone+task pacing, behind detection, `weekly_count` + rest-day habit scoring, upcoming state)
   - `tests/insights.test.ts` — 2 passed (ISO week boundary keys, weekday consistency, trend delta, streak-break rest-day exclusion)
   - `tests/ics.test.ts` — 2 passed (all-day leap-day `.ics`, timed midnight crossing, RFC 5545 escaping & `RRULE`)
+- **Emulator Security Rules (`npm run test:emulator`)**: **1 test file passed, 6 tests passed (0 failed, 0 skipped)** (`Temurin-25.0.5.1+2`, `cloud-firestore-emulator-v1.23.0`).
 - **Lint (`npm run lint`)**: Passed (`eslint .`, 0 errors/warnings).
 - **Type Check (`npm exec tsc -- --noEmit`)**: Passed (0 errors).
 - **Production Build (`npm run build`)**: Passed (static routes `/` and `/_not-found` built cleanly).
-- **Emulator Security Rules (`npm run test:emulator`)**: **NOT RUN** (`firebase-tools` `16.0.1` requires JDK 25+; only JDK 21 installed on Windows host).
 
 ---
 
 ## 4. Manual Steps for You
 
-1. **Install JDK 25+ (if running emulator tests locally)**, reopen PowerShell (or refresh `PATH`), and run `npm run test:emulator`:
-   ```powershell
-   winget install EclipseAdoptium.Temurin.25.JDK
-   $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
-   java -version
-   npm run test:emulator
-   ```
-   *(GitHub Actions `.github/workflows/ci.yml` installs Temurin 25 and runs `npm run test:emulator` automatically on push.)*
-2. **Disable Email/Password Sign-In in Firebase Console**:
+1. **Disable Email/Password Sign-In in Firebase Console**:
    - Open Firebase Console -> **Authentication -> Sign-in method** -> Disable **Email/Password** (keep only **Google** enabled).
-3. **Confirm Authorized OAuth Domains**:
+2. **Confirm Authorized OAuth Domains**:
    - Verify your Vercel production domain (`alan-personal-tracker-app.vercel.app`) is listed under Firebase Console -> Authentication -> Settings -> **Authorized domains**, and its `/__/auth/handler` redirect URI exists in Google Cloud Console OAuth credentials.
-4. **Review & Push**:
+3. **Review & Push**:
    - Inspect commits on `feat/phase-1-data-integrity` (`git log main..feat/phase-1-data-integrity`), merge to `main`, and push when ready.
 
 ---
