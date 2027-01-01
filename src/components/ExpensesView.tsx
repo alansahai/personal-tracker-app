@@ -5,6 +5,7 @@ import { useTracker } from "@/context/TrackerContext";
 import { toLocalDateKey, formatShortDate } from "@/lib/dates";
 import {
   computeMonthlyExpenseSummary,
+  createExpenseCategory,
   exportExpensesToCsv,
   formatInrFromPaise,
   paiseToRupeesInput,
@@ -19,6 +20,7 @@ import {
 } from "@/types/tracker";
 import { PageBanner } from "./PageBanner";
 import { ModalDialog } from "./ModalDialog";
+import { ExpenseCategorySelect } from "./ExpenseCategorySelect";
 import {
   AlertTriangle,
   Banknote,
@@ -76,6 +78,7 @@ export function ExpensesView() {
     updateExpense,
     deleteExpense,
     saveExpenseSettings,
+    addExpenseCategory,
     addExpenseRecurrence,
     updateExpenseRecurrence,
     deleteExpenseRecurrence,
@@ -152,7 +155,13 @@ export function ExpensesView() {
     ) {
       setCategoryId(expenseSettings.categories[0].id);
     }
-  }, [expenseSettings.categories, categoryId]);
+    if (
+      !expenseSettings.categories.some((c) => c.id === recCategoryId) &&
+      expenseSettings.categories[0]
+    ) {
+      setRecCategoryId(expenseSettings.categories[0].id);
+    }
+  }, [expenseSettings.categories, categoryId, recCategoryId]);
 
   const categoryNameMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -289,17 +298,27 @@ export function ExpensesView() {
   };
 
   const handleAddCategoryDraft = () => {
-    const clean = newCategoryName.trim();
-    if (!clean) return;
-    const slugBase = clean
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 32);
-    const id = `${slugBase || "cat"}-${Date.now().toString(36).slice(-4)}`;
+    const res = createExpenseCategory(
+      newCategoryName,
+      draftCategories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        budgetPaise: null,
+      }))
+    );
+    if (!res) return;
+    if (res.isDuplicate) {
+      setBudgetError(`Category "${res.category.name}" already exists.`);
+      return;
+    }
+    if (draftCategories.length >= 40) {
+      setBudgetError("Maximum of 40 categories reached.");
+      return;
+    }
+    setBudgetError(null);
     setDraftCategories((prev) => [
       ...prev,
-      { id, name: clean, budgetRupees: "" },
+      { id: res.category.id, name: res.category.name, budgetRupees: "" },
     ]);
     setNewCategoryName("");
   };
@@ -500,18 +519,13 @@ export function ExpensesView() {
               >
                 Category
               </label>
-              <select
+              <ExpenseCategorySelect
                 id="exp-category"
                 value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none focus:border-emerald-500"
-              >
-                {expenseSettings.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                categories={expenseSettings.categories}
+                onChange={setCategoryId}
+                onAddCategory={(name) => addExpenseCategory(name)}
+              />
             </div>
 
             <div>
@@ -947,18 +961,13 @@ export function ExpensesView() {
               >
                 Category
               </label>
-              <select
+              <ExpenseCategorySelect
                 id="edit-exp-cat"
                 value={editCategoryId}
-                onChange={(e) => setEditCategoryId(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
-              >
-                {expenseSettings.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                categories={expenseSettings.categories}
+                onChange={setEditCategoryId}
+                onAddCategory={(name) => addExpenseCategory(name)}
+              />
             </div>
             <div>
               <label
@@ -1201,18 +1210,15 @@ export function ExpensesView() {
                 placeholder="Amount ₹ (e.g. 699)"
                 className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs"
               />
-              <select
-                aria-label="Recurring category"
+              <ExpenseCategorySelect
+                ariaLabel="Recurring category"
                 value={recCategoryId}
-                onChange={(e) => setRecCategoryId(e.target.value)}
-                className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs"
-              >
-                {expenseSettings.categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                categories={expenseSettings.categories}
+                onChange={setRecCategoryId}
+                onAddCategory={(name) => addExpenseCategory(name)}
+                compact
+                selectClassName="min-w-0 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-emerald-500"
+              />
               <select
                 aria-label="Recurring payment method"
                 value={recPayment}

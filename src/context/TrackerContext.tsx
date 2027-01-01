@@ -40,6 +40,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   DayNote,
   Expense,
+  ExpenseCategory,
   ExpenseRecurrence,
   ExpenseSettings,
   Goal,
@@ -79,6 +80,7 @@ import {
 import {
   computeDueRecurringExpenses,
   createDefaultExpenseSettings,
+  createExpenseCategory,
   formatInrFromPaise,
 } from "@/lib/expenses";
 import {
@@ -222,6 +224,10 @@ interface TrackerContextValue {
   saveExpenseSettings: (
     settings: Omit<ExpenseSettings, "schemaVersion" | "updatedAt">
   ) => Promise<void>;
+  addExpenseCategory: (
+    name: string,
+    budgetPaise?: number | null
+  ) => Promise<ExpenseCategory>;
   addExpenseRecurrence: (
     recurrence: Omit<
       ExpenseRecurrence,
@@ -1496,19 +1502,67 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const persistExpenseSettings = async (payload: ExpenseSettings) => {
+    if (!user) return;
+    const prevSettings = expenseSettings;
+    setExpenseSettings(payload);
+
+    const writePromise = runWrite(() =>
+      setDoc(doc(db, "users", user.uid, "expenseSettings", "config"), payload)
+    ).catch((err) => {
+      setExpenseSettings(prevSettings);
+      throw err;
+    });
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      void writePromise.catch(() => {});
+      return;
+    }
+
+    await writePromise;
+  };
+
   const saveExpenseSettings = async (
     next: Omit<ExpenseSettings, "schemaVersion" | "updatedAt">
   ) => {
     if (!user) return;
-    const payload: ExpenseSettings = {
+    await persistExpenseSettings({
       schemaVersion: CURRENT_SCHEMA_VERSION,
       monthlyBudgetPaise: next.monthlyBudgetPaise,
       categories: next.categories,
       updatedAt: new Date().toISOString(),
-    };
-    await runWrite(() =>
-      setDoc(doc(db, "users", user.uid, "expenseSettings", "config"), payload)
+    });
+  };
+
+  const addExpenseCategory = async (
+    name: string,
+    budgetPaise: number | null = null
+  ): Promise<ExpenseCategory> => {
+    if (!user) {
+      throw new Error("You must be signed in to add an expense category.");
+    }
+    const created = createExpenseCategory(
+      name,
+      expenseSettings.categories,
+      budgetPaise
     );
+    if (!created) {
+      throw new Error("Category name cannot be empty.");
+    }
+    if (created.isDuplicate) {
+      return created.category;
+    }
+    if (expenseSettings.categories.length >= 40) {
+      throw new Error("Maximum of 40 expense categories reached.");
+    }
+
+    await persistExpenseSettings({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      monthlyBudgetPaise: expenseSettings.monthlyBudgetPaise,
+      categories: [...expenseSettings.categories, created.category],
+      updatedAt: new Date().toISOString(),
+    });
+    return created.category;
   };
 
   const syncRecurringExpenses = useCallback(
@@ -1997,6 +2051,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         updateExpense,
         deleteExpense,
         saveExpenseSettings,
+        addExpenseCategory,
         addExpenseRecurrence,
         updateExpenseRecurrence,
         deleteExpenseRecurrence,

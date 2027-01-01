@@ -13,6 +13,7 @@ import { toLocalDateKey } from "@/lib/dates";
 import { rupeesInputToPaise } from "@/lib/expenses";
 import { deriveHabitLogStatus, isHabitDueOnDate } from "@/lib/scoring";
 import { startFocusSession } from "./FocusTimerBanner";
+import { ExpenseCategorySelect } from "./ExpenseCategorySelect";
 import {
   ArrowRight,
   Award,
@@ -70,6 +71,7 @@ export function CommandPalette({
     tasks,
     projects,
     expenseSettings,
+    addExpenseCategory,
     setHabitLogValue,
     incrementHabitLogValue,
     addTask,
@@ -128,7 +130,7 @@ export function CommandPalette({
         } else {
           onOpen();
         }
-      } else if (e.key === "Escape" && open) {
+      } else if (e.key === "Escape" && open && !e.defaultPrevented) {
         e.preventDefault();
         if (mode !== "search") {
           setMode("search");
@@ -140,6 +142,15 @@ export function CommandPalette({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, mode, onOpen, onClose]);
+
+  useEffect(() => {
+    if (
+      !expenseSettings.categories.some((c) => c.id === expenseCategoryId) &&
+      expenseSettings.categories[0]
+    ) {
+      setExpenseCategoryId(expenseSettings.categories[0].id);
+    }
+  }, [expenseSettings.categories, expenseCategoryId]);
 
   // Reset modal state on open
   useEffect(() => {
@@ -964,22 +975,17 @@ export function CommandPalette({
               <div>
                 <label
                   htmlFor="qa-exp-cat"
-                  className="block text-xs font-semibold text-[var(--text-secondary)]"
+                  className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]"
                 >
                   Category
                 </label>
-                <select
+                <ExpenseCategorySelect
                   id="qa-exp-cat"
                   value={expenseCategoryId}
-                  onChange={(e) => setExpenseCategoryId(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
-                >
-                  {expenseSettings.categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  categories={expenseSettings.categories}
+                  onChange={setExpenseCategoryId}
+                  onAddCategory={(name) => addExpenseCategory(name)}
+                />
               </div>
             </div>
 

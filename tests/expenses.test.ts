@@ -3,6 +3,7 @@ import {
   computeDueRecurringExpenses,
   computeMonthlyExpenseSummary,
   createDefaultExpenseSettings,
+  createExpenseCategory,
   exportExpensesToCsv,
   formatInrFromPaise,
   paiseToRupeesInput,
@@ -150,5 +151,35 @@ describe("expense log INR integer paise, recurring deduplication, budgets & CSV"
     const csv = exportExpensesToCsv(list, settings.categories);
     expect(csv).toContain("550.00,55000,Food & Dining,UPI");
     expect(csv).toContain('"Team lunch, ""South India"""');
+  });
+
+  it("creates clean slug categories, deduplicates case-insensitively, and handles ID collisions", () => {
+    const initial = createDefaultExpenseSettings("2027-01-01T00:00:00Z").categories;
+
+    // Empty / whitespace rejected
+    expect(createExpenseCategory("   ", initial)).toBeNull();
+
+    // Case-insensitive duplicate returns existing category without duplicating
+    const dup = createExpenseCategory("  food & dining ", initial);
+    expect(dup).not.toBeNull();
+    expect(dup?.isDuplicate).toBe(true);
+    expect(dup?.category.id).toBe("food");
+
+    // Brand new category gets clean slug and optional budget
+    const created = createExpenseCategory("Subscriptions & Cloud", initial, 150000);
+    expect(created).not.toBeNull();
+    expect(created?.isDuplicate).toBe(false);
+    expect(created?.category).toEqual({
+      id: "subscriptions-cloud",
+      name: "Subscriptions & Cloud",
+      budgetPaise: 150000,
+    });
+
+    // Collision on slug ID suffixing (e.g., symbol-only vs explicit id overlap)
+    const withSub = [...initial, { id: "travel", name: "Daily Travel", budgetPaise: null }];
+    const collided = createExpenseCategory("Travel", withSub);
+    expect(collided?.isDuplicate).toBe(false);
+    expect(collided?.category.id).toBe("travel-2");
+    expect(collided?.category.name).toBe("Travel");
   });
 });
