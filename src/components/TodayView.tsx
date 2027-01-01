@@ -399,7 +399,10 @@ export function TodayView({
                   >
                     {status.label} · {task.tag}
                     {task.isReminder ? " · Reminder" : ""}
-                    {task.projectId && projectNames.get(task.projectId)
+                    {task.projectId &&
+                    projectNames.get(task.projectId) &&
+                    projectNames.get(task.projectId)?.toLowerCase() !==
+                      task.tag.trim().toLowerCase()
                       ? ` · ${projectNames.get(task.projectId)}`
                       : ""}
                   </p>

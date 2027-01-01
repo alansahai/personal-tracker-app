@@ -65,7 +65,7 @@ export function DashboardView({
   const upcomingTasks = useMemo(
     () =>
       tasks
-        .filter((t) => !t.completed)
+        .filter((t) => !t.completed && !t.projectId)
         .sort((a, b) => a.deadline.localeCompare(b.deadline))
         .slice(0, 4),
     [tasks]
