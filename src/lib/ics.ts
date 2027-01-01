@@ -63,19 +63,30 @@ function computeTimedEnd(dateKey: string, hour: number, minute: number): string 
   return `${endDateKey.replace(/-/g, "")}T${eh}${em}00`;
 }
 
+function formatValarmTrigger(minutesBefore: number): string {
+  const safe = Math.max(0, Math.min(10080, Math.trunc(minutesBefore)));
+  if (safe === 0) return "PT0S";
+  if (safe % 1440 === 0) return `-P${safe / 1440}D`;
+  if (safe % 60 === 0) return `-PT${safe / 60}H`;
+  return `-PT${safe}M`;
+}
+
 /**
- * Generates an RFC 5545 compliant iCalendar (.ics) string for planner tasks.
+ * Generates an RFC 5545 compliant iCalendar (.ics) string for planner tasks
+ * and reminders (emitting VALARM blocks when reminders/alarm lead times are set).
  */
 export function generateTasksIcs(
   tasks: PlannerTask[],
   options: {
     includeCompleted?: boolean;
     calendarName?: string;
+    projectNamesById?: Record<string, string>;
     now?: Date;
   } = {}
 ): string {
   const includeCompleted = options.includeCompleted ?? false;
   const calendarName = options.calendarName || "Alan S · Deadlines";
+  const projectNamesById = options.projectNamesById || {};
   const dtStamp = formatUtcTimestamp(options.now || new Date());
 
   const selected = tasks.filter((t) => includeCompleted || !t.completed);
@@ -93,6 +104,10 @@ export function generateTasksIcs(
     const [rawDate, rawTime] = (task.deadline || "").split("T");
     if (!isValidDateKey(rawDate)) continue;
 
+    const projectName = task.projectId
+      ? projectNamesById[task.projectId]
+      : undefined;
+
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:${escapeIcsText(task.id)}@alan-personal-tracker`);
     lines.push(`DTSTAMP:${dtStamp}`);
@@ -109,13 +124,21 @@ export function generateTasksIcs(
       lines.push(`DTEND;VALUE=DATE:${nextDay.replace(/-/g, "")}`);
     }
 
-    lines.push(`SUMMARY:${escapeIcsText(task.title)}`);
+    const summaryPrefix = task.isReminder ? "Reminder: " : "";
+    lines.push(`SUMMARY:${escapeIcsText(summaryPrefix + task.title)}`);
 
     const descParts: string[] = [];
     if (task.description.trim()) {
       descParts.push(task.description.trim());
     }
-    descParts.push(`Priority: ${task.priority.toUpperCase()} | Tag: ${task.tag}`);
+    const metaSegments = [
+      `Priority: ${task.priority.toUpperCase()}`,
+      `Tag: ${task.tag}`,
+    ];
+    if (projectName) {
+      metaSegments.push(`Project: ${projectName}`);
+    }
+    descParts.push(metaSegments.join(" | "));
     if (task.subtasks && task.subtasks.length > 0) {
       descParts.push(
         "Subtasks:\n" +
@@ -125,13 +148,30 @@ export function generateTasksIcs(
       );
     }
     lines.push(`DESCRIPTION:${escapeIcsText(descParts.join("\n\n"))}`);
-    lines.push(`CATEGORIES:${escapeIcsText(task.tag)}`);
+    const categories = [task.tag, projectName]
+      .filter((x): x is string => Boolean(x))
+      .map(escapeIcsText)
+      .join(",");
+    lines.push(`CATEGORIES:${categories}`);
     lines.push(`PRIORITY:${priorityToIcsNumber(task.priority)}`);
     lines.push(`STATUS:${task.completed ? "COMPLETED" : "CONFIRMED"}`);
 
     const rrule = recurrenceToRrule(task.recurrence);
     if (rrule) {
       lines.push(`RRULE:${rrule}`);
+    }
+
+    const hasAlarm =
+      Boolean(task.isReminder) ||
+      (typeof task.reminderMinutesBefore === "number" &&
+        task.reminderMinutesBefore >= 0);
+    if (hasAlarm && !task.completed) {
+      const leadMins = task.reminderMinutesBefore ?? 30;
+      lines.push("BEGIN:VALARM");
+      lines.push("ACTION:DISPLAY");
+      lines.push(`DESCRIPTION:${escapeIcsText(`Reminder: ${task.title}`)}`);
+      lines.push(`TRIGGER:${formatValarmTrigger(leadMins)}`);
+      lines.push("END:VALARM");
     }
 
     lines.push("END:VEVENT");

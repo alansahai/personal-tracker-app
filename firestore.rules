@@ -133,6 +133,9 @@ service cloud.firestore {
         && d.completed is bool
         && (d.completedAt == null || isIsoString(d.completedAt))
         && isIsoString(d.createdAt)
+        && (!('projectId' in d) || d.projectId == null || (d.projectId is string && d.projectId.size() >= 1 && d.projectId.size() <= 128))
+        && (!('isReminder' in d) || d.isReminder is bool)
+        && (!('reminderMinutesBefore' in d) || d.reminderMinutesBefore == null || (d.reminderMinutesBefore is int && d.reminderMinutesBefore >= 0 && d.reminderMinutesBefore <= 10080))
         && (!('recurrence' in d) || d.recurrence in ['none', 'daily', 'weekdays', 'weekly', 'monthly'])
         && (!('snoozedUntil' in d) || d.snoozedUntil == null || isDateKey(d.snoozedUntil))
         && (!('subtasks' in d) || (d.subtasks is list && d.subtasks.size() <= 20))
@@ -155,9 +158,30 @@ service cloud.firestore {
         && d.linkedHabitIds.size() <= 30
         && d.linkedTaskIds is list
         && d.linkedTaskIds.size() <= 50
+        && (!('linkedProjectIds' in d) || (d.linkedProjectIds is list && d.linkedProjectIds.size() <= 30))
         && d.milestones is list
         && d.milestones.size() <= 30
         && d.completed is bool
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    function isValidProject(d) {
+      return d.name is string
+        && d.name.size() >= 1
+        && d.name.size() <= 120
+        && d.description is string
+        && d.description.size() <= 2000
+        && d.status in ['planned', 'active', 'on_hold', 'completed']
+        && isDateKey(d.startDate)
+        && (d.deadline == null || isDateKey(d.deadline))
+        && d.links is list
+        && d.links.size() <= 20
+        && d.notes is list
+        && d.notes.size() <= 100
+        && d.archived is bool
+        && (d.archivedAt == null || isDateKey(d.archivedAt))
         && isIsoString(d.createdAt)
         && isIsoString(d.updatedAt)
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
@@ -224,6 +248,12 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidTask(request.resource.data);
         allow delete: if isOwner(userId);
+      }
+
+      match /projects/{projectId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidProject(request.resource.data);
+        allow delete: if false;
       }
 
       match /goals/{goalId} {

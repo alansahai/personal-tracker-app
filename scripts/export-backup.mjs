@@ -70,6 +70,7 @@ async function main() {
     habitLogs,
     logs,
     tasks,
+    projects,
     restDays,
     yearSummaries,
     goals,
@@ -80,6 +81,7 @@ async function main() {
     listAllDocs(firestoreBase, `users/${uid}/habitLogs`, token),
     listAllDocs(firestoreBase, `users/${uid}/logs`, token),
     listAllDocs(firestoreBase, `users/${uid}/tasks`, token),
+    listAllDocs(firestoreBase, `users/${uid}/projects`, token),
     listAllDocs(firestoreBase, `users/${uid}/restDays`, token),
     listAllDocs(firestoreBase, `users/${uid}/yearSummaries`, token),
     listAllDocs(firestoreBase, `users/${uid}/goals`, token),
@@ -98,6 +100,7 @@ async function main() {
     habitLogs,
     logs,
     tasks,
+    projects,
     restDays,
     yearSummaries,
     goals,
@@ -113,7 +116,7 @@ async function main() {
 
   console.log(`Backup saved: ${outPath}`);
   console.log(
-    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
+    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, projects: ${projects.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
   );
 }
 

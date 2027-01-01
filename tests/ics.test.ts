@@ -67,4 +67,45 @@ describe("ICS calendar export", () => {
     expect(ics).toContain("DTEND:20280101T001500");
     expect(ics).toContain("PRIORITY:5");
   });
+
+  it("emits RFC 5545 VALARM alerts and project metadata for reminders", () => {
+    const reminder = makeTask({
+      id: "t-rem",
+      title: "Submit patent filing",
+      deadline: "2027-02-10T14:00",
+      projectId: "p1",
+      isReminder: true,
+      reminderMinutesBefore: 30,
+      tag: "Legal",
+    });
+    const atTime = makeTask({
+      id: "t-rem-0",
+      title: "Standup alarm",
+      deadline: "2027-02-10T09:00",
+      isReminder: true,
+      reminderMinutesBefore: 0,
+    });
+    const dayBefore = makeTask({
+      id: "t-rem-day",
+      title: "Renew domain",
+      deadline: "2027-02-20",
+      isReminder: true,
+      reminderMinutesBefore: 1440,
+    });
+
+    const ics = generateTasksIcs([reminder, atTime, dayBefore], {
+      projectNamesById: { p1: "Tracker Patent" },
+      now: new Date("2027-02-01T00:00:00Z"),
+    });
+
+    expect(ics).toContain("SUMMARY:Reminder: Submit patent filing");
+    expect(ics).toContain("Project: Tracker Patent");
+    expect(ics).toContain("CATEGORIES:Legal,Tracker Patent");
+    expect(ics).toContain("BEGIN:VALARM");
+    expect(ics).toContain("ACTION:DISPLAY");
+    expect(ics).toContain("TRIGGER:-PT30M");
+    expect(ics).toContain("TRIGGER:PT0S");
+    expect(ics).toContain("TRIGGER:-P1D");
+    expect(ics).toContain("END:VALARM");
+  });
 });

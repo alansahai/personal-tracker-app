@@ -1,4 +1,4 @@
-import { Goal, GoalPeriod, Habit, PlannerTask } from "@/types/tracker";
+import { Goal, GoalPeriod, Habit, PlannerTask, Project } from "@/types/tracker";
 import {
   addCalendarDays,
   diffCalendarDays,
@@ -25,6 +25,8 @@ export interface GoalProgressResult {
   milestonesTotal: number;
   tasksDone: number;
   tasksTotal: number;
+  projectsDone: number;
+  projectsTotal: number;
   habitScorePercent: number | null;
   habitCompletedUnits: number;
   habitExpectedUnits: number;
@@ -145,7 +147,8 @@ export function computeGoalProgress(
   tasks: PlannerTask[],
   logsByDate: HabitLogsByDate,
   restDaysByDate: RestDaysByDate = {},
-  todayKey: string = toLocalDateKey(new Date())
+  todayKey: string = toLocalDateKey(new Date()),
+  projects: Project[] = []
 ): GoalProgressResult {
   const { startKey, endKey } = getGoalPeriodBounds(goal.year, goal.period);
   const effectiveEndKey = clampDateKey(goal.targetDate || endKey, startKey, endKey);
@@ -161,6 +164,20 @@ export function computeGoalProgress(
     .filter((t): t is PlannerTask => Boolean(t));
   const tasksTotal = linkedTasks.length;
   const tasksDone = linkedTasks.filter((t) => t.completed).length;
+
+  // Linked projects
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const linkedProjects = (goal.linkedProjectIds || [])
+    .map((id) => projectMap.get(id))
+    .filter((p): p is Project => Boolean(p));
+  const projectsTotal = linkedProjects.length;
+  const projectsDone = linkedProjects.filter((p) => p.status === "completed").length;
+  const projectRatios = linkedProjects.map((p) => {
+    if (p.status === "completed") return 1;
+    const pTasks = tasks.filter((t) => t.projectId === p.id);
+    if (pTasks.length === 0) return 0;
+    return pTasks.filter((t) => t.completed).length / pTasks.length;
+  });
 
   // Linked habits evaluated up to today (clamped inside period)
   const habitMap = new Map(habits.map((h) => [h.id, h]));
@@ -201,6 +218,11 @@ export function computeGoalProgress(
   if (tasksTotal > 0) {
     ratios.push(tasksDone / tasksTotal);
   }
+  if (projectsTotal > 0) {
+    ratios.push(
+      projectRatios.reduce((sum, r) => sum + r, 0) / projectsTotal
+    );
+  }
   if (linkedHabits.length > 0 && habitExpectedUnits > 0) {
     ratios.push(habitCompletedUnits / habitExpectedUnits);
   }
@@ -229,7 +251,12 @@ export function computeGoalProgress(
   let statusLabel: string;
   let statusDetail: string;
 
-  if (goal.completed || (ratios.length > 0 && progressPercent >= 100 && milestonesTotal + tasksTotal > 0)) {
+  if (
+    goal.completed ||
+    (ratios.length > 0 &&
+      progressPercent >= 100 &&
+      milestonesTotal + tasksTotal + projectsTotal > 0)
+  ) {
     status = "completed";
     statusLabel = "Completed";
     statusDetail = "All linked milestones and deliverables met";
@@ -244,7 +271,10 @@ export function computeGoalProgress(
     statusDetail = `Past target ${effectiveEndKey} at ${progressPercent}%`;
   } else {
     const onlyHabits =
-      milestonesTotal === 0 && tasksTotal === 0 && linkedHabits.length > 0;
+      milestonesTotal === 0 &&
+      tasksTotal === 0 &&
+      projectsTotal === 0 &&
+      linkedHabits.length > 0;
     if (onlyHabits) {
       if (habitExpectedUnits === 0 || progressPercent >= 70) {
         status = "on_track";
@@ -279,6 +309,8 @@ export function computeGoalProgress(
     milestonesTotal,
     tasksDone,
     tasksTotal,
+    projectsDone,
+    projectsTotal,
     habitScorePercent,
     habitCompletedUnits,
     habitExpectedUnits,

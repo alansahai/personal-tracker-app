@@ -8,10 +8,12 @@ import { deriveHabitLogStatus, isHabitDueOnDate } from "@/lib/scoring";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
   ArrowRight,
+  Bell,
   CalendarCheck2,
   Check,
   CheckCircle2,
   Command,
+  FolderGit2,
   LayoutDashboard,
   ListTodo,
   Plus,
@@ -33,7 +35,7 @@ interface PaletteItem {
   run: () => void | Promise<void>;
 }
 
-type PaletteMode = "search" | "add-task" | "add-habit";
+type PaletteMode = "search" | "add-task" | "add-habit" | "add-project";
 
 export function CommandPalette({
   open,
@@ -50,10 +52,12 @@ export function CommandPalette({
     habits,
     logsByDate,
     tasks,
+    projects,
     setHabitLogValue,
     incrementHabitLogValue,
     addTask,
     addHabit,
+    addProject,
   } = useTracker();
 
   const [mode, setMode] = useState<PaletteMode>("search");
@@ -68,6 +72,12 @@ export function CommandPalette({
     toLocalDateKey(new Date())
   );
   const [taskTag, setTaskTag] = useState("Personal");
+  const [taskProjectId, setTaskProjectId] = useState("");
+  const [taskIsReminder, setTaskIsReminder] = useState(false);
+
+  // Quick Add Project state
+  const [projectName, setProjectName] = useState("");
+  const [projectDeadline, setProjectDeadline] = useState("");
 
   // Quick Add Habit state
   const [habitTitle, setHabitTitle] = useState("");
@@ -107,6 +117,10 @@ export function CommandPalette({
       setActiveIdx(0);
       setTaskTitle("");
       setTaskDeadline(toLocalDateKey(new Date()));
+      setTaskProjectId("");
+      setTaskIsReminder(false);
+      setProjectName("");
+      setProjectDeadline("");
       setHabitTitle("");
       setTimeout(() => inputRef.current?.focus(), 10);
     }
@@ -122,10 +136,36 @@ export function CommandPalette({
         label: "Quick Add Deadline / Task",
         hint: "New task",
         Icon: Plus,
-        keywords: "add task deadline todo reminder create new",
+        keywords: "add task deadline todo create new project",
         run: () => {
           setTaskTitle(queryText.trim());
+          setTaskIsReminder(false);
           setMode("add-task");
+        },
+      },
+      {
+        id: "quick-add-reminder",
+        group: "Quick Add",
+        label: "Quick Add Reminder (.ics alarm)",
+        hint: "New reminder",
+        Icon: Bell,
+        keywords: "add reminder alarm alert notification project",
+        run: () => {
+          setTaskTitle(queryText.trim());
+          setTaskIsReminder(true);
+          setMode("add-task");
+        },
+      },
+      {
+        id: "quick-add-project",
+        group: "Quick Add",
+        label: "Quick Add Project",
+        hint: "New project",
+        Icon: FolderGit2,
+        keywords: "add project build log blocker milestone",
+        run: () => {
+          setProjectName(queryText.trim());
+          setMode("add-project");
         },
       },
       {
@@ -185,6 +225,18 @@ export function CommandPalette({
         keywords: "tasks planner deadlines calendar ics",
         run: () => {
           onNavigate("tasks");
+          onClose();
+        },
+      },
+      {
+        id: "nav-projects",
+        group: "Navigate",
+        label: "Go to Project Log",
+        hint: "Projects",
+        Icon: FolderGit2,
+        keywords: "projects log progress notes blockers timeline",
+        run: () => {
+          onNavigate("projects");
           onClose();
         },
       },
@@ -344,10 +396,34 @@ export function CommandPalette({
         priority: taskPriority,
         tag: taskTag.trim() || "Personal",
         deadline: taskDeadline || todayKey,
+        projectId: taskProjectId || null,
+        isReminder: taskIsReminder,
+        reminderMinutesBefore: taskIsReminder ? 30 : null,
         recurrence: "none",
         snoozedUntil: null,
         subtasks: [],
       });
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickAddProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = projectName.trim();
+    if (!clean) return;
+    setSubmitting(true);
+    try {
+      await addProject({
+        name: clean,
+        description: "",
+        status: "active",
+        startDate: todayKey,
+        deadline: projectDeadline || null,
+        links: [],
+      });
+      onNavigate("projects");
       onClose();
     } finally {
       setSubmitting(false);
@@ -415,7 +491,11 @@ export function CommandPalette({
               <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
                 <Command className="h-4 w-4 text-[var(--tone-green)]" />
                 {mode === "add-task"
-                  ? "Quick Add Task"
+                  ? taskIsReminder
+                    ? "Quick Add Reminder"
+                    : "Quick Add Task"
+                  : mode === "add-project"
+                  ? "Quick Add Project"
                   : "Quick Add Daily Habit"}
               </span>
               <button
@@ -591,6 +671,41 @@ export function CommandPalette({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="qa-task-project"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Project (optional)
+                </label>
+                <select
+                  id="qa-task-project"
+                  value={taskProjectId}
+                  onChange={(e) => setTaskProjectId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="">Personal only</option>
+                  {projects
+                    .filter((p) => !p.archived)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <label className="mt-5 flex cursor-pointer items-center gap-2 text-xs text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={taskIsReminder}
+                  onChange={(e) => setTaskIsReminder(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-500"
+                />
+                Reminder (.ics alarm)
+              </label>
+            </div>
+
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -606,6 +721,63 @@ export function CommandPalette({
               >
                 <Check className="h-3.5 w-3.5" />
                 {submitting ? "Adding..." : "Add Task"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === "add-project" && (
+          <form onSubmit={handleQuickAddProject} className="space-y-3 p-4">
+            <div>
+              <label
+                htmlFor="qa-proj-name"
+                className="block text-xs font-semibold text-[var(--text-secondary)]"
+              >
+                Project Name *
+              </label>
+              <input
+                id="qa-proj-name"
+                type="text"
+                autoFocus
+                required
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                placeholder="e.g. Tracker v2 Ship"
+                className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="qa-proj-deadline"
+                className="block text-[11px] font-medium text-[var(--text-secondary)]"
+              >
+                Target Deadline (optional)
+              </label>
+              <input
+                id="qa-proj-deadline"
+                type="date"
+                value={projectDeadline}
+                onChange={(e) => setProjectDeadline(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono-num text-xs text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode("search")}
+                className="rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {submitting ? "Adding..." : "Create Project"}
               </button>
             </div>
           </form>

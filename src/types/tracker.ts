@@ -120,8 +120,41 @@ export type AppTabId =
   | "dashboard"
   | "habits"
   | "tasks"
+  | "projects"
   | "goals"
   | "settings";
+
+export type ProjectStatus = "planned" | "active" | "on_hold" | "completed";
+
+export interface ProjectLink {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export interface ProjectProgressNote {
+  id: string;
+  date: string; // YYYY-MM-DD local date
+  summary: string;
+  blocker: string;
+  createdAt: string;
+}
+
+export interface Project {
+  id: string;
+  schemaVersion: number;
+  name: string;
+  description: string;
+  status: ProjectStatus;
+  startDate: string; // YYYY-MM-DD local date
+  deadline: string | null; // YYYY-MM-DD local date or null
+  links: ProjectLink[];
+  notes: ProjectProgressNote[];
+  archived: boolean;
+  archivedAt: string | null; // YYYY-MM-DD local date or null
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface PlannerTask {
   id: string;
@@ -131,6 +164,9 @@ export interface PlannerTask {
   priority: TaskPriority;
   tag: string;
   deadline: string; // YYYY-MM-DD or YYYY-MM-DDTHH:mm
+  projectId?: string | null;
+  isReminder?: boolean;
+  reminderMinutesBefore?: number | null;
   recurrence?: TaskRecurrence;
   snoozedUntil?: string | null; // YYYY-MM-DD local date or null
   subtasks?: TaskSubtask[];
@@ -159,6 +195,7 @@ export interface Goal {
   targetDate: string; // YYYY-MM-DD
   linkedHabitIds: string[];
   linkedTaskIds: string[];
+  linkedProjectIds?: string[];
   milestones: GoalMilestone[];
   completed: boolean;
   createdAt: string;

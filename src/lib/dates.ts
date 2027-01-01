@@ -260,3 +260,41 @@ export function getDeadlineStatus(
     daysDiff,
   };
 }
+
+/**
+ * Determines whether an incomplete, unsnoozed task/reminder should appear in
+ * the in-app reminder bar / Today urgent deadlines list.
+ */
+export function isTaskAlertDue(
+  task: {
+    completed: boolean;
+    deadline: string;
+    snoozedUntil?: string | null;
+    isReminder?: boolean;
+    reminderMinutesBefore?: number | null;
+  },
+  todayKey: string = toLocalDateKey(new Date())
+): boolean {
+  if (task.completed) return false;
+  if (task.snoozedUntil && task.snoozedUntil > todayKey) return false;
+
+  const status = getDeadlineStatus(task.deadline, todayKey);
+  if (
+    status.urgency === "overdue" ||
+    status.urgency === "today" ||
+    status.urgency === "soon"
+  ) {
+    return true;
+  }
+
+  if (task.isReminder) {
+    const leadDays =
+      typeof task.reminderMinutesBefore === "number" &&
+      task.reminderMinutesBefore > 0
+        ? Math.max(2, Math.ceil(task.reminderMinutesBefore / 1440))
+        : 2;
+    return status.daysDiff <= leadDays;
+  }
+
+  return false;
+}

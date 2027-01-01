@@ -445,6 +445,7 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       restoredHabits: 2,
       restoredHabitLogs: 2,
       restoredTasks: 1,
+      restoredProjects: 0,
       restoredRestDays: 0,
       restoredYearSummaries: 0,
       restoredGoals: 0,
@@ -606,6 +607,99 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
     );
     await assertFails(
       getDoc(doc(strangerDb(), "users", OWNER_UID, "dayNotes", "2027-01-10"))
+    );
+  });
+
+  it("enforces Project Log rules (no delete), task projectId/reminders, and Goal linkedProjectIds", async () => {
+    const db = ownerDb();
+
+    const projRef = doc(db, "users", OWNER_UID, "projects", "p1");
+    await assertSucceeds(
+      setDoc(projRef, {
+        schemaVersion: 2,
+        name: "Personal Tracker App",
+        description: "Feature expansion",
+        status: "active",
+        startDate: "2027-01-01",
+        deadline: "2027-03-01",
+        links: [{ id: "l1", label: "Repo", url: "https://github.com/alansahai/personal-tracker-app" }],
+        notes: [
+          {
+            id: "n1",
+            date: "2027-01-01",
+            summary: "Started project log",
+            blocker: "",
+            createdAt: "2027-01-01T10:00:00.000Z",
+          },
+        ],
+        archived: false,
+        archivedAt: null,
+        createdAt: "2027-01-01T09:00:00.000Z",
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // Deleting a project MUST be denied (archive instead of delete)
+    await assertFails(deleteDoc(projRef));
+    await assertFails(getDoc(doc(strangerDb(), "users", OWNER_UID, "projects", "p1")));
+
+    // Invalid project status rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "projects", "p-bad"), {
+        schemaVersion: 2,
+        name: "Bad Status",
+        description: "",
+        status: "deleted",
+        startDate: "2027-01-01",
+        deadline: null,
+        links: [],
+        notes: [],
+        archived: false,
+        archivedAt: null,
+        createdAt: "2027-01-01T09:00:00.000Z",
+        updatedAt: "2027-01-01T09:00:00.000Z",
+      })
+    );
+
+    // Project-synced task with reminder allowed
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "tasks", "t-proj"), {
+        schemaVersion: 2,
+        title: "Publish release notes",
+        description: "",
+        priority: "high",
+        tag: "Projects",
+        deadline: "2027-01-05T14:30",
+        projectId: "p1",
+        isReminder: true,
+        reminderMinutesBefore: 30,
+        recurrence: "none",
+        snoozedUntil: null,
+        subtasks: [],
+        completed: false,
+        completedAt: null,
+        completedDate: null,
+        createdAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // Goal linking project allowed
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "goals", "g-proj"), {
+        schemaVersion: 2,
+        title: "Ship Personal OS",
+        description: "",
+        year: 2027,
+        period: "Q1",
+        targetDate: "2027-03-31",
+        linkedHabitIds: [],
+        linkedTaskIds: ["t-proj"],
+        linkedProjectIds: ["p1"],
+        milestones: [],
+        completed: false,
+        createdAt: "2027-01-01T10:00:00.000Z",
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
     );
   });
 });

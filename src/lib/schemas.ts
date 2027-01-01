@@ -10,6 +10,10 @@ import {
   HabitSchedule,
   LegacyDayLog,
   PlannerTask,
+  Project,
+  ProjectLink,
+  ProjectProgressNote,
+  ProjectStatus,
   RestDay,
   TaskRecurrence,
   TaskSubtask,
@@ -153,6 +157,9 @@ export const plannerTaskSchema = z.object({
   deadline: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/, "Invalid deadline format"),
+  projectId: z.string().min(1).max(128).nullable().optional(),
+  isReminder: z.boolean().optional(),
+  reminderMinutesBefore: z.number().int().min(0).max(10080).nullable().optional(),
   recurrence: recurrenceSchema.optional(),
   snoozedUntil: dateKeySchema.nullable().optional(),
   subtasks: z.array(taskSubtaskSchema).max(20).optional(),
@@ -187,6 +194,7 @@ export const backupFileSchema = z.object({
   habitLogs: z.array(z.record(z.string(), z.unknown())).optional(),
   logs: z.array(z.record(z.string(), z.unknown())).optional(),
   tasks: z.array(z.record(z.string(), z.unknown())).default([]),
+  projects: z.array(z.record(z.string(), z.unknown())).optional(),
   restDays: z.array(z.record(z.string(), z.unknown())).optional(),
   yearSummaries: z.array(z.record(z.string(), z.unknown())).optional(),
   goals: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -306,7 +314,9 @@ export function normalizeHabit(
     typeof raw.archivedAt === "string" && isValidDateKey(raw.archivedAt)
       ? raw.archivedAt
       : archived
-      ? isoToLocalDateKey(updatedAt, fallbackTodayKey)
+      ? typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? isoToLocalDateKey(updatedAt, fallbackTodayKey)
+        : fallbackTodayKey
       : null;
 
   const scheduleParsed = habitScheduleSchema.safeParse(raw.schedule);
@@ -413,6 +423,23 @@ export function normalizeTask(
         .map((r) => r.data)
     : [];
 
+  const projectId =
+    typeof raw.projectId === "string" && raw.projectId.trim()
+      ? raw.projectId.trim().slice(0, 128)
+      : null;
+
+  const isReminder = Boolean(raw.isReminder);
+
+  const reminderMinutesBefore =
+    typeof raw.reminderMinutesBefore === "number" &&
+    Number.isInteger(raw.reminderMinutesBefore) &&
+    raw.reminderMinutesBefore >= 0 &&
+    raw.reminderMinutesBefore <= 10080
+      ? raw.reminderMinutesBefore
+      : isReminder
+      ? 30
+      : null;
+
   return {
     id,
     schemaVersion:
@@ -434,6 +461,9 @@ export function normalizeTask(
       /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(raw.deadline)
         ? raw.deadline
         : fallbackTodayKey,
+    ...(projectId !== null ? { projectId } : {}),
+    ...(isReminder ? { isReminder } : {}),
+    ...(reminderMinutesBefore !== null ? { reminderMinutesBefore } : {}),
     recurrence,
     snoozedUntil,
     subtasks,
@@ -463,6 +493,7 @@ export const goalSchema = z.object({
   targetDate: dateKeySchema,
   linkedHabitIds: z.array(z.string().min(1).max(128)).max(30).default([]),
   linkedTaskIds: z.array(z.string().min(1).max(128)).max(50).default([]),
+  linkedProjectIds: z.array(z.string().min(1).max(128)).max(30).default([]),
   milestones: z.array(goalMilestoneSchema).max(30).default([]),
   completed: z.boolean().default(false),
   createdAt: z.string().min(10).max(64),
@@ -503,6 +534,12 @@ export function normalizeGoal(
         .slice(0, 50)
     : [];
 
+  const linkedProjectIds = Array.isArray(raw.linkedProjectIds)
+    ? raw.linkedProjectIds
+        .filter((x): x is string => typeof x === "string" && x.length > 0)
+        .slice(0, 30)
+    : [];
+
   const nowIso = new Date().toISOString();
   const createdAt =
     typeof raw.createdAt === "string" && raw.createdAt.length >= 10
@@ -530,8 +567,133 @@ export function normalizeGoal(
         : `${year}-12-31`,
     linkedHabitIds,
     linkedTaskIds,
+    linkedProjectIds,
     milestones,
     completed: Boolean(raw.completed),
+    createdAt,
+    updatedAt,
+  };
+}
+
+export const safeHttpUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(
+    (v) => /^https?:\/\/.+/i.test(v),
+    "URL must start with http:// or https://"
+  );
+
+export const externalLinkSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().trim().min(1).max(80),
+  url: safeHttpUrlSchema,
+});
+
+export const projectStatusSchema = z.enum([
+  "planned",
+  "active",
+  "on_hold",
+  "completed",
+]);
+
+export const projectProgressNoteSchema = z.object({
+  id: z.string().min(1).max(64),
+  date: dateKeySchema,
+  summary: z.string().trim().min(1).max(1500),
+  blocker: z.string().max(1000).default(""),
+  createdAt: z.string().min(10).max(64),
+});
+
+export const projectSchema = z.object({
+  id: z.string().min(1).max(128),
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+  name: z.string().trim().min(1).max(120),
+  description: z.string().max(2000).default(""),
+  status: projectStatusSchema.default("active"),
+  startDate: dateKeySchema,
+  deadline: dateKeySchema.nullable().default(null),
+  links: z.array(externalLinkSchema).max(20).default([]),
+  notes: z.array(projectProgressNoteSchema).max(100).default([]),
+  archived: z.boolean().default(false),
+  archivedAt: dateKeySchema.nullable().default(null),
+  createdAt: z.string().min(10).max(64),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export function normalizeExternalLinks(raw: unknown, maxCount = 20): ProjectLink[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ProjectLink[] = [];
+  for (const item of raw) {
+    const parsed = externalLinkSchema.safeParse(item);
+    if (parsed.success) {
+      out.push(parsed.data);
+      if (out.length >= maxCount) break;
+    }
+  }
+  return out;
+}
+
+export function normalizeProject(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): Project {
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : new Date().toISOString();
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+  const archived = Boolean(raw.archived);
+  const startDate =
+    typeof raw.startDate === "string" && isValidDateKey(raw.startDate)
+      ? raw.startDate
+      : isoToLocalDateKey(createdAt, fallbackTodayKey);
+  const deadline =
+    typeof raw.deadline === "string" && isValidDateKey(raw.deadline)
+      ? raw.deadline
+      : null;
+  const archivedAt =
+    typeof raw.archivedAt === "string" && isValidDateKey(raw.archivedAt)
+      ? raw.archivedAt
+      : archived
+      ? typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? isoToLocalDateKey(updatedAt, fallbackTodayKey)
+        : fallbackTodayKey
+      : null;
+  const statusParsed = projectStatusSchema.safeParse(raw.status);
+  const status: ProjectStatus = statusParsed.success
+    ? statusParsed.data
+    : "active";
+
+  const notes: ProjectProgressNote[] = Array.isArray(raw.notes)
+    ? raw.notes
+        .map((n) => projectProgressNoteSchema.safeParse(n))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+        .slice(0, 100)
+    : [];
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    name:
+      typeof raw.name === "string" && raw.name.trim()
+        ? raw.name.trim().slice(0, 120)
+        : "Untitled Project",
+    description: typeof raw.description === "string" ? raw.description : "",
+    status,
+    startDate,
+    deadline,
+    links: normalizeExternalLinks(raw.links, 20),
+    notes,
+    archived,
+    archivedAt,
     createdAt,
     updatedAt,
   };

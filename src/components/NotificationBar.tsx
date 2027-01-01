@@ -5,6 +5,7 @@ import { useTracker } from "@/context/TrackerContext";
 import {
   addCalendarDays,
   getDeadlineStatus,
+  isTaskAlertDue,
   toLocalDateKey,
 } from "@/lib/dates";
 import {
@@ -22,20 +23,15 @@ export function NotificationBar({
 }: {
   onGoToTasks?: () => void;
 }) {
-  const { tasks, toggleTaskComplete, snoozeTask } = useTracker();
+  const { tasks, projects, toggleTaskComplete, snoozeTask } = useTracker();
   const [expanded, setExpanded] = useState(false);
   const todayKey = toLocalDateKey(new Date());
 
+  const projectNames = new Map(projects.map((p) => [p.id, p.name]));
+
   const urgentTasks = tasks
-    .filter((t) => !t.completed)
-    .filter((t) => !t.snoozedUntil || t.snoozedUntil <= todayKey)
+    .filter((t) => isTaskAlertDue(t, todayKey))
     .map((t) => ({ task: t, status: getDeadlineStatus(t.deadline, todayKey) }))
-    .filter(
-      ({ status }) =>
-        status.urgency === "overdue" ||
-        status.urgency === "today" ||
-        status.urgency === "soon"
-    )
     .sort((a, b) => a.status.daysDiff - b.status.daysDiff);
 
   if (urgentTasks.length === 0) return null;
@@ -47,7 +43,8 @@ export function NotificationBar({
     (u) => u.status.urgency === "today"
   ).length;
   const soonCount = urgentTasks.filter(
-    (u) => u.status.urgency === "soon"
+    (u) =>
+      u.status.urgency === "soon" || u.status.urgency === "upcoming"
   ).length;
 
   const hasOverdue = overdueCount > 0;
@@ -133,6 +130,16 @@ export function NotificationBar({
                     }`}
                   />
                   <span className="truncate font-medium">{task.title}</span>
+                  {task.isReminder && (
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
+                      Reminder
+                    </span>
+                  )}
+                  {task.projectId && projectNames.get(task.projectId) && (
+                    <span className="shrink-0 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-green)]">
+                      {projectNames.get(task.projectId)}
+                    </span>
+                  )}
                   <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
                     {status.label}
                   </span>

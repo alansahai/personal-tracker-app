@@ -8,43 +8,36 @@ import {
   getDeadlineStatus,
   toLocalDateKey,
 } from "@/lib/dates";
-import {
-  PlannerTask,
-  TaskPriority,
-  TaskRecurrence,
-  TaskSubtask,
-} from "@/types/tracker";
-import { ModalDialog } from "./ModalDialog";
+import { PlannerTask } from "@/types/tracker";
 import { PageBanner } from "./PageBanner";
 import { startFocusSession } from "./FocusTimerBanner";
+import {
+  formatReminderLeadLabel,
+  PRIORITY_BADGE,
+  TaskEditorModal,
+} from "./TaskEditorModal";
 import { generateTasksIcs } from "@/lib/ics";
 import { triggerFileDownload } from "@/lib/download";
 import {
   AlarmClock,
+  Bell,
   CalendarClock,
   CheckCircle2,
   Circle,
   Download,
   Edit3,
+  FolderGit2,
   ListTodo,
   Plus,
   Repeat,
   Timer,
   Trash2,
-  X,
 } from "lucide-react";
-
-const PRIORITY_BADGE: Record<TaskPriority, string> = {
-  high: "border-rose-500/40 bg-rose-500/10 text-[var(--tone-rose)]",
-  medium: "border-amber-500/40 bg-amber-500/10 text-[var(--tone-amber)]",
-  low: "border-sky-500/40 bg-sky-500/10 text-[var(--tone-sky)]",
-};
 
 export function TaskPlannerView() {
   const {
     tasks,
-    addTask,
-    updateTask,
+    projects,
     toggleTaskComplete,
     snoozeTask,
     toggleSubtask,
@@ -52,115 +45,71 @@ export function TaskPlannerView() {
   } = useTracker();
 
   const [tab, setTab] = useState<"active" | "completed">("active");
+  const [scopeFilter, setScopeFilter] = useState<string>("all");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<PlannerTask | null>(null);
-
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [priority, setPriority] = useState<TaskPriority>("high");
-  const [tag, setTag] = useState("Dev");
-  const [deadline, setDeadline] = useState(toLocalDateKey(new Date()));
-  const [recurrence, setRecurrence] = useState<TaskRecurrence>("none");
-  const [subtasks, setSubtasks] = useState<TaskSubtask[]>([]);
-  const [newSubtask, setNewSubtask] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [defaultReminder, setDefaultReminder] = useState(false);
 
   const todayKey = toLocalDateKey(new Date());
 
-  const filteredTasks = useMemo(() => {
-    const list = tasks.filter((t) =>
-      tab === "active" ? !t.completed : t.completed
-    );
-    return [...list].sort((a, b) => a.deadline.localeCompare(b.deadline));
-  }, [tasks, tab]);
+  const projectNamesById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const p of projects) {
+      map[p.id] = p.name;
+    }
+    return map;
+  }, [projects]);
 
-  const openNewTask = () => {
+  const filteredTasks = useMemo(() => {
+    const list = tasks
+      .filter((t) => (tab === "active" ? !t.completed : t.completed))
+      .filter((t) => {
+        if (scopeFilter === "all") return true;
+        if (scopeFilter === "personal") return !t.projectId;
+        if (scopeFilter === "reminders") return Boolean(t.isReminder);
+        return t.projectId === scopeFilter;
+      });
+    return [...list].sort((a, b) => a.deadline.localeCompare(b.deadline));
+  }, [tasks, tab, scopeFilter]);
+
+  const openNewTask = (reminder = false) => {
     setEditingTask(null);
-    setTitle("");
-    setDescription("");
-    setPriority("high");
-    setTag("Dev");
-    setDeadline(toLocalDateKey(new Date()));
-    setRecurrence("none");
-    setSubtasks([]);
-    setNewSubtask("");
+    setDefaultReminder(reminder);
     setEditorOpen(true);
   };
 
   const openEditTask = (t: PlannerTask) => {
     setEditingTask(t);
-    setTitle(t.title);
-    setDescription(t.description);
-    setPriority(t.priority);
-    setTag(t.tag);
-    setDeadline(t.deadline);
-    setRecurrence(t.recurrence || "none");
-    setSubtasks(t.subtasks || []);
-    setNewSubtask("");
+    setDefaultReminder(Boolean(t.isReminder));
     setEditorOpen(true);
-  };
-
-  const handleAddSubtask = () => {
-    const trimmed = newSubtask.trim();
-    if (!trimmed) return;
-    setSubtasks((prev) => [
-      ...prev,
-      { id: `${Date.now()}-${prev.length}`, title: trimmed, done: false },
-    ]);
-    setNewSubtask("");
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    setSaving(true);
-    try {
-      const payload = {
-        title: title.trim(),
-        description: description.trim(),
-        priority,
-        tag: tag.trim() || "Personal",
-        deadline,
-        recurrence,
-        snoozedUntil: editingTask?.snoozedUntil ?? null,
-        subtasks,
-      };
-      if (editingTask) {
-        await updateTask(editingTask.id, payload);
-      } else {
-        await addTask(payload);
-      }
-      setEditorOpen(false);
-    } catch {
-      // Global banner displays failure
-    } finally {
-      setSaving(false);
-    }
   };
 
   return (
     <div className="space-y-5">
       <PageBanner
         title="Personal Task & Deadline Planner"
-        subtitle="Track priority deadlines, subtasks, recurring tasks, and snoozed reminders separately from your calendar."
+        subtitle="Track priority deadlines, project tasks, reminders with calendar alarms, and recurring deliverables."
         icon={
           <ListTodo className="h-4 w-4 shrink-0 text-[var(--tone-sky)]" />
         }
         actions={
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:items-center">
             <button
               type="button"
               disabled={tasks.filter((t) => !t.completed).length === 0}
               onClick={() => {
-                const ics = generateTasksIcs(tasks, { includeCompleted: false });
+                const ics = generateTasksIcs(tasks, {
+                  includeCompleted: false,
+                  projectNamesById,
+                });
                 triggerFileDownload(
                   `alan-deadlines-${todayKey}.ics`,
                   ics,
                   "text/calendar;charset=utf-8"
                 );
               }}
-              title="Download active deadlines as an iCalendar (.ics) file"
-              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-emerald-500/40 disabled:opacity-50"
+              title="Download active deadlines and reminders as an iCalendar (.ics) file"
+              className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-emerald-500/40 disabled:opacity-50 sm:flex-initial"
             >
               <Download className="h-3.5 w-3.5 text-[var(--tone-sky)]" />
               Export .ics
@@ -168,8 +117,17 @@ export function TaskPlannerView() {
 
             <button
               type="button"
-              onClick={openNewTask}
-              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+              onClick={() => openNewTask(true)}
+              className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-[var(--tone-amber)] transition hover:bg-amber-500/20 sm:flex-initial"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              Reminder
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openNewTask(false)}
+              className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 sm:w-auto"
             >
               <Plus className="h-4 w-4" />
               New Deadline
@@ -178,32 +136,58 @@ export function TaskPlannerView() {
         }
       />
 
-      <div className="flex gap-2">
-        {(
-          [
-            {
-              id: "active",
-              label: `Active (${tasks.filter((t) => !t.completed).length})`,
-            },
-            {
-              id: "completed",
-              label: `Completed (${tasks.filter((t) => t.completed).length})`,
-            },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
-              tab === item.id
-                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-2">
+          {(
+            [
+              {
+                id: "active",
+                label: `Active (${tasks.filter((t) => !t.completed).length})`,
+              },
+              {
+                id: "completed",
+                label: `Completed (${tasks.filter((t) => t.completed).length})`,
+              },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
+                tab === item.id
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="planner-scope-filter"
+            className="text-xs text-[var(--text-secondary)]"
           >
-            {item.label}
-          </button>
-        ))}
+            Scope
+          </label>
+          <select
+            id="planner-scope-filter"
+            value={scopeFilter}
+            onChange={(e) => setScopeFilter(e.target.value)}
+            className="min-h-[36px] rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+          >
+            <option value="all">All tasks &amp; projects</option>
+            <option value="personal">Personal only</option>
+            <option value="reminders">Reminders only</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                Project: {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {filteredTasks.length === 0 ? (
@@ -215,7 +199,7 @@ export function TaskPlannerView() {
           </p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
             {tab === "active"
-              ? "Add a priority task with a deadline to get in-app reminders."
+              ? "Add a priority task, reminder, or project deliverable to get in-app alerts."
               : "Ship your active tasks to see them archived here."}
           </p>
         </div>
@@ -228,6 +212,9 @@ export function TaskPlannerView() {
             );
             const taskSubtasks = task.subtasks || [];
             const doneSubtasks = taskSubtasks.filter((s) => s.done).length;
+            const projectName = task.projectId
+              ? projectNamesById[task.projectId]
+              : undefined;
 
             return (
               <div
@@ -273,6 +260,18 @@ export function TaskPlannerView() {
                       <span className="rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
                         {task.tag}
                       </span>
+                      {projectName && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-[var(--tone-green)]">
+                          <FolderGit2 className="h-2.5 w-2.5" />
+                          {projectName}
+                        </span>
+                      )}
+                      {task.isReminder && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
+                          <Bell className="h-2.5 w-2.5" />
+                          {formatReminderLeadLabel(task.reminderMinutesBefore)}
+                        </span>
+                      )}
                       {task.recurrence && task.recurrence !== "none" && (
                         <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--tone-sky)]">
                           <Repeat className="h-2.5 w-2.5" />
@@ -343,6 +342,9 @@ export function TaskPlannerView() {
                         />
                         <span className="font-mono-num text-[var(--text-secondary)]">
                           {formatShortDate(task.deadline.split("T")[0])}
+                          {task.deadline.includes("T")
+                            ? ` ${task.deadline.split("T")[1]}`
+                            : ""}
                         </span>
                         {!task.completed && (
                           <span
@@ -449,205 +451,12 @@ export function TaskPlannerView() {
         </div>
       )}
 
-      <ModalDialog
+      <TaskEditorModal
         open={editorOpen}
         onClose={() => setEditorOpen(false)}
-        title={editingTask ? "Edit Task Deadline" : "New Priority Task"}
-      >
-        <form onSubmit={handleSave} className="space-y-4">
-          <div>
-            <label
-              htmlFor="task-title"
-              className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-            >
-              Task Title
-            </label>
-            <input
-              id="task-title"
-              type="text"
-              required
-              autoFocus
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Deploy tracker app to Vercel"
-              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="task-desc"
-              className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-            >
-              Notes (optional)
-            </label>
-            <input
-              id="task-desc"
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Key deliverables or checklist"
-              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="task-deadline"
-                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Deadline Date
-              </label>
-              <input
-                id="task-deadline"
-                type="date"
-                required
-                value={deadline}
-                onChange={(e) =>
-                  setDeadline(e.target.value || toLocalDateKey(new Date()))
-                }
-                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-sm outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="task-tag"
-                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Tag
-              </label>
-              <input
-                id="task-tag"
-                type="text"
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
-                placeholder="Dev / Work / Personal"
-                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none focus:border-emerald-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label
-              htmlFor="task-recurrence"
-              className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-            >
-              Recurrence
-            </label>
-            <select
-              id="task-recurrence"
-              value={recurrence}
-              onChange={(e) => setRecurrence(e.target.value as TaskRecurrence)}
-              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm outline-none focus:border-emerald-500"
-            >
-              <option value="none">One-time (no repeat)</option>
-              <option value="daily">Daily</option>
-              <option value="weekdays">Weekdays (Mon–Fri)</option>
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-            </select>
-          </div>
-
-          {/* Subtasks editor */}
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-[var(--text-secondary)]">
-              Subtasks
-            </span>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                aria-label="New subtask"
-                value={newSubtask}
-                onChange={(e) => setNewSubtask(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleAddSubtask();
-                  }
-                }}
-                placeholder="Add a subtask step"
-                className="flex-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs outline-none focus:border-emerald-500"
-              />
-              <button
-                type="button"
-                onClick={handleAddSubtask}
-                className="rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)]"
-              >
-                Add
-              </button>
-            </div>
-            {subtasks.length > 0 && (
-              <ul className="space-y-1">
-                {subtasks.map((st) => (
-                  <li
-                    key={st.id}
-                    className="flex items-center justify-between rounded-lg bg-[var(--bg-canvas)] px-3 py-1.5 text-xs"
-                  >
-                    <span>{st.title}</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSubtasks((prev) =>
-                          prev.filter((item) => item.id !== st.id)
-                        )
-                      }
-                      aria-label={`Remove ${st.title}`}
-                      className="text-[var(--text-secondary)] hover:text-[var(--tone-rose)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div>
-            <span className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-              Priority
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {(["high", "medium", "low"] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setPriority(p)}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition ${
-                    priority === p
-                      ? PRIORITY_BADGE[p]
-                      : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setEditorOpen(false)}
-              className="rounded-xl border border-[var(--border-default)] px-4 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
-            >
-              {saving
-                ? "Saving..."
-                : editingTask
-                ? "Save Changes"
-                : "Add Task"}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        editingTask={editingTask}
+        defaultIsReminder={defaultReminder}
+      />
     </div>
   );
 }

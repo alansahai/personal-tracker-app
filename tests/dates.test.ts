@@ -8,6 +8,7 @@ import {
   getNextRecurringDeadline,
   getYearCalendarWeeks,
   isLeapYear,
+  isTaskAlertDue,
   isValidDateKey,
   toDateKeyInTimeZone,
 } from "@/lib/dates";
@@ -105,5 +106,34 @@ describe("dates utilities & midnight IST handling", () => {
     expect(getNextRecurringDeadline("2027-01-10", "weekly")).toBe(
       "2027-01-17"
     );
+  });
+
+  it("evaluates reminder lead times and snoozes in isTaskAlertDue", () => {
+    // Reminder due in 3 days with 3d lead time (4320 min) triggers today
+    expect(
+      isTaskAlertDue(
+        {
+          completed: false,
+          deadline: "2027-01-13",
+          isReminder: true,
+          reminderMinutesBefore: 4320,
+        },
+        "2027-01-10"
+      )
+    ).toBe(true);
+
+    // Snoozed past today is hidden
+    expect(
+      isTaskAlertDue(
+        {
+          completed: false,
+          deadline: "2027-01-10",
+          snoozedUntil: "2027-01-11",
+          isReminder: true,
+          reminderMinutesBefore: 30,
+        },
+        "2027-01-10"
+      )
+    ).toBe(false);
   });
 });

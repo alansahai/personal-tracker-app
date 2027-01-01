@@ -23,6 +23,7 @@ import {
   normalizeHabitLog,
   normalizeLegacyDayLog,
   normalizeProfile,
+  normalizeProject,
   normalizeRestDay,
   normalizeTask,
   normalizeWeeklyReview,
@@ -41,6 +42,7 @@ export interface BackupPayloadV2 {
   habitLogs: Array<Record<string, unknown> & { id: string }>;
   logs: Array<Record<string, unknown> & { id: string }>;
   tasks: Array<Record<string, unknown> & { id: string }>;
+  projects: Array<Record<string, unknown> & { id: string }>;
   restDays: Array<Record<string, unknown> & { id: string }>;
   yearSummaries: Array<Record<string, unknown> & { id: string }>;
   goals: Array<Record<string, unknown> & { id: string }>;
@@ -63,6 +65,7 @@ export async function exportUserDataReadOnly(
     habitLogsSnap,
     legacyLogsSnap,
     tasksSnap,
+    projectsSnap,
     restDaysSnap,
     yearSummariesSnap,
     goalsSnap,
@@ -74,6 +77,7 @@ export async function exportUserDataReadOnly(
     getDocs(collection(firestore, "users", uid, "habitLogs")),
     getDocs(collection(firestore, "users", uid, "logs")),
     getDocs(collection(firestore, "users", uid, "tasks")),
+    getDocs(collection(firestore, "users", uid, "projects")),
     getDocs(collection(firestore, "users", uid, "restDays")),
     getDocs(collection(firestore, "users", uid, "yearSummaries")),
     getDocs(collection(firestore, "users", uid, "goals")),
@@ -100,6 +104,7 @@ export async function exportUserDataReadOnly(
     habitLogs: mapDocs(habitLogsSnap.docs),
     logs: mapDocs(legacyLogsSnap.docs),
     tasks: mapDocs(tasksSnap.docs),
+    projects: mapDocs(projectsSnap.docs),
     restDays: mapDocs(restDaysSnap.docs),
     yearSummaries: mapDocs(yearSummariesSnap.docs),
     goals: mapDocs(goalsSnap.docs),
@@ -215,6 +220,7 @@ export interface BackupImportResult {
   restoredHabits: number;
   restoredHabitLogs: number;
   restoredTasks: number;
+  restoredProjects: number;
   restoredRestDays: number;
   restoredYearSummaries: number;
   restoredGoals: number;
@@ -350,6 +356,23 @@ export async function importBackupToFirestore(
     restoredTasks++;
   }
 
+  let restoredProjects = 0;
+  for (const rawProject of backup.projects || []) {
+    const id = typeof rawProject.id === "string" ? rawProject.id : "";
+    if (!id) continue;
+    const normalized = normalizeProject(id, rawProject);
+    const { id: _id, ...rest } = normalized;
+    void _id;
+    ops.push({
+      ref: doc(firestore, "users", uid, "projects", id),
+      data: {
+        ...rest,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      },
+    });
+    restoredProjects++;
+  }
+
   let restoredRestDays = 0;
   for (const rawRest of backup.restDays || []) {
     const id = typeof rawRest.id === "string" ? rawRest.id : "";
@@ -439,6 +462,7 @@ export async function importBackupToFirestore(
     restoredHabits,
     restoredHabitLogs,
     restoredTasks,
+    restoredProjects,
     restoredRestDays,
     restoredYearSummaries,
     restoredGoals,

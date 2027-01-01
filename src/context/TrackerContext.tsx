@@ -42,6 +42,8 @@ import {
   JournalMood,
   MAX_REST_DAYS_PER_MONTH,
   PlannerTask,
+  Project,
+  ProjectProgressNote,
   RestDay,
   UserProfile,
   WeeklyReview,
@@ -58,6 +60,7 @@ import {
   normalizeHabit,
   normalizeHabitLog,
   normalizeProfile,
+  normalizeProject,
   normalizeRestDay,
   normalizeTask,
   normalizeWeeklyReview,
@@ -126,6 +129,7 @@ interface TrackerContextValue {
   restDaysByDate: RestDaysByDate;
   toggleRestDay: (dateKey: string, reason?: string) => Promise<void>;
   tasks: PlannerTask[];
+  projects: Project[];
   goals: Goal[];
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -166,6 +170,28 @@ interface TrackerContextValue {
   snoozeTask: (id: string, snoozedUntil: string | null) => Promise<void>;
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
+  addProject: (
+    project: Omit<
+      Project,
+      | "id"
+      | "schemaVersion"
+      | "createdAt"
+      | "updatedAt"
+      | "archived"
+      | "archivedAt"
+      | "notes"
+    >
+  ) => Promise<string | null>;
+  updateProject: (id: string, updates: Partial<Project>) => Promise<void>;
+  toggleArchiveProject: (id: string, archived: boolean) => Promise<void>;
+  addProjectProgressNote: (
+    projectId: string,
+    note: Omit<ProjectProgressNote, "id" | "createdAt">
+  ) => Promise<void>;
+  removeProjectProgressNote: (
+    projectId: string,
+    noteId: string
+  ) => Promise<void>;
   addGoal: (
     goal: Omit<Goal, "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed">
   ) => Promise<void>;
@@ -225,6 +251,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [restDays, setRestDays] = useState<RestDay[]>([]);
   const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [weeklyReviews, setWeeklyReviews] = useState<Record<string, WeeklyReview>>({});
   const [dayNotes, setDayNotes] = useState<Record<string, DayNote>>({});
@@ -287,6 +314,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       ...habits.map((h) => h.startDate),
       ...habitLogs.map((l) => l.date),
       ...tasks.map((t) => t.deadline),
+      ...projects.map((p) => p.startDate),
+      ...projects.map((p) => p.deadline || "").filter(Boolean),
     ];
     const configuredYears = Object.keys(profile.yearSettings || {})
       .map(Number)
@@ -306,6 +335,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     habits,
     habitLogs,
     tasks,
+    projects,
     goals,
     profile.targetYear,
     profile.yearSettings,
@@ -484,6 +514,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setRestDays([]);
       setYearSummaries({});
       setTasks([]);
+      setProjects([]);
       setGoals([]);
       setWeeklyReviews({});
       setDayNotes({});
@@ -581,6 +612,19 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubProjects = onSnapshot(
+      query(collection(db, "users", uid, "projects"), orderBy("createdAt", "desc")),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: Project[] = snap.docs.map((d) =>
+          normalizeProject(d.id, d.data() as Record<string, unknown>)
+        );
+        setProjects(list);
+      },
+      handleSnapError
+    );
+
     const unsubGoals = onSnapshot(
       query(collection(db, "users", uid, "goals"), orderBy("year", "asc")),
       { includeMetadataChanges: true },
@@ -619,6 +663,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubRestDays();
       unsubSummaries();
       unsubTasks();
+      unsubProjects();
       unsubGoals();
       unsubWeeklyReviews();
     };
@@ -890,6 +935,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     await runWrite(async () => {
       await addDoc(collection(db, "users", user.uid, "tasks"), {
         ...task,
+        projectId: task.projectId ?? null,
+        isReminder: Boolean(task.isReminder),
+        reminderMinutesBefore:
+          task.isReminder && typeof task.reminderMinutesBefore === "number"
+            ? task.reminderMinutesBefore
+            : task.isReminder
+            ? 30
+            : null,
         schemaVersion: CURRENT_SCHEMA_VERSION,
         completed: false,
         completedAt: null,
@@ -901,11 +954,21 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   const updateTask = async (id: string, updates: Partial<PlannerTask>) => {
     if (!user) return;
+    const payload: Record<string, unknown> = {
+      ...updates,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+    };
+    if ("projectId" in payload) {
+      payload.projectId = payload.projectId ?? null;
+    }
+    if ("isReminder" in payload) {
+      payload.isReminder = Boolean(payload.isReminder);
+    }
+    if ("reminderMinutesBefore" in payload) {
+      payload.reminderMinutesBefore = payload.reminderMinutesBefore ?? null;
+    }
     await runWrite(() =>
-      updateDoc(doc(db, "users", user.uid, "tasks", id), {
-        ...updates,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-      })
+      updateDoc(doc(db, "users", user.uid, "tasks", id), payload)
     );
   };
 
@@ -985,6 +1048,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
             priority: existing.priority,
             tag: existing.tag,
             deadline: nextDeadline,
+            projectId: existing.projectId ?? null,
+            isReminder: Boolean(existing.isReminder),
+            reminderMinutesBefore: existing.reminderMinutesBefore ?? null,
             recurrence: existing.recurrence,
             snoozedUntil: null,
             subtasks: resetSubtasks,
@@ -1082,6 +1148,125 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const addProject = async (
+    project: Omit<
+      Project,
+      | "id"
+      | "schemaVersion"
+      | "createdAt"
+      | "updatedAt"
+      | "archived"
+      | "archivedAt"
+      | "notes"
+    >
+  ): Promise<string | null> => {
+    if (!user) return null;
+    const now = new Date().toISOString();
+    const docRef = await runWrite(() =>
+      addDoc(collection(db, "users", user.uid, "projects"), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        name: project.name,
+        description: project.description,
+        status: project.status,
+        startDate: project.startDate,
+        deadline: project.deadline ?? null,
+        links: project.links,
+        notes: [],
+        archived: false,
+        archivedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+    return docRef.id;
+  };
+
+  const updateProject = async (id: string, updates: Partial<Project>) => {
+    if (!user) return;
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "projects", id), {
+        ...updates,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const toggleArchiveProject = async (id: string, archived: boolean) => {
+    if (!user) return;
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "projects", id), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        archived,
+        archivedAt: archived ? toLocalDateKey(new Date()) : null,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const addProjectProgressNote = async (
+    projectId: string,
+    note: Omit<ProjectProgressNote, "id" | "createdAt">
+  ) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    const project = projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const nextNote: ProjectProgressNote = {
+      id: `pnote_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      date: note.date,
+      summary: note.summary.trim(),
+      blocker: note.blocker.trim(),
+      createdAt: now,
+    };
+    const nextNotes = [nextNote, ...project.notes].slice(0, 100);
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "projects", projectId), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        notes: nextNotes,
+        updatedAt: now,
+      })
+    );
+  };
+
+  const removeProjectProgressNote = async (
+    projectId: string,
+    noteId: string
+  ) => {
+    if (!user) return;
+    const project = projects.find((p) => p.id === projectId);
+    if (!project) return;
+    const target = project.notes.find((n) => n.id === noteId);
+    const nextNotes = project.notes.filter((n) => n.id !== noteId);
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "projects", projectId), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        notes: nextNotes,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    if (target) {
+      pushUndo({
+        label: "Removed project progress note",
+        undo: () =>
+          runWrite(() => {
+            const latest = projects.find((p) => p.id === projectId);
+            const restored = latest
+              ? [target, ...latest.notes.filter((n) => n.id !== target.id)].slice(
+                  0,
+                  100
+                )
+              : [target];
+            return updateDoc(doc(db, "users", user.uid, "projects", projectId), {
+              schemaVersion: CURRENT_SCHEMA_VERSION,
+              notes: restored,
+              updatedAt: new Date().toISOString(),
+            });
+          }),
+      });
+    }
+  };
+
   const addGoal = async (
     goal: Omit<
       Goal,
@@ -1106,6 +1291,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         targetDate: goal.targetDate,
         linkedHabitIds: goal.linkedHabitIds,
         linkedTaskIds: goal.linkedTaskIds,
+        linkedProjectIds: goal.linkedProjectIds || [],
         milestones: cleanMilestones,
         completed: false,
         createdAt: now,
@@ -1263,6 +1449,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         restDaysByDate,
         toggleRestDay,
         tasks,
+        projects,
         goals,
         signInWithGoogle,
         signOut,
@@ -1278,6 +1465,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         snoozeTask,
         toggleSubtask,
         deleteTask,
+        addProject,
+        updateProject,
+        toggleArchiveProject,
+        addProjectProgressNote,
+        removeProjectProgressNote,
         addGoal,
         updateGoal,
         toggleGoalMilestone,

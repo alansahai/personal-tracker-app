@@ -7,8 +7,11 @@ import {
   habitSchema,
   normalizeDayNote,
   normalizeGoal,
+  normalizeProject,
+  normalizeTask,
   normalizeWeeklyReview,
   plannerTaskSchema,
+  projectSchema,
 } from "@/lib/schemas";
 import { buildMigrationDryRunPlan } from "@/lib/migration";
 import {
@@ -476,5 +479,71 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     expect(parsedBackup.goals).toHaveLength(1);
     expect(parsedBackup.weeklyReviews).toHaveLength(1);
     expect(parsedBackup.dayNotes).toHaveLength(1);
+  });
+
+  it("validates Project schema, project-linked task fields, and safe external URLs", () => {
+    const validProject = projectSchema.safeParse({
+      id: "p1",
+      schemaVersion: 2,
+      name: "Personal Tracker v2",
+      description: "Build projects module",
+      status: "active",
+      startDate: "2027-01-01",
+      deadline: "2027-02-15",
+      links: [{ id: "l1", label: "GitHub", url: "https://github.com/alansahai/personal-tracker-app" }],
+      notes: [
+        {
+          id: "n1",
+          date: "2027-01-02",
+          summary: "Designed schema",
+          blocker: "Waiting on test run",
+          createdAt: "2027-01-02T10:00:00.000Z",
+        },
+      ],
+      archived: false,
+      archivedAt: null,
+      createdAt: "2027-01-01T00:00:00.000Z",
+      updatedAt: "2027-01-02T10:00:00.000Z",
+    });
+    expect(validProject.success).toBe(true);
+
+    const xssProject = projectSchema.safeParse({
+      id: "p-bad",
+      schemaVersion: 2,
+      name: "Bad URL",
+      description: "",
+      status: "active",
+      startDate: "2027-01-01",
+      deadline: null,
+      links: [{ id: "l1", label: "Bad", url: "javascript:alert(1)" }],
+      notes: [],
+      archived: false,
+      archivedAt: null,
+      createdAt: "2027-01-01T00:00:00.000Z",
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    });
+    expect(xssProject.success).toBe(false);
+
+    const normProj = normalizeProject("p2", {
+      name: "Archive Check",
+      status: "completed",
+      archived: true,
+      links: [{ id: "l1", label: "Bad", url: "ftp://example.com" }],
+    }, "2027-01-05");
+    expect(normProj.archived).toBe(true);
+    expect(normProj.archivedAt).toBe("2027-01-05");
+    expect(normProj.links).toEqual([]);
+
+    const normTask = normalizeTask("t-proj", {
+      title: "Reminder Check",
+      deadline: "2027-01-08T09:30",
+      projectId: "p1",
+      isReminder: true,
+      reminderMinutesBefore: 60,
+      createdAt: "2027-01-01T00:00:00.000Z",
+    });
+    expect(normTask.projectId).toBe("p1");
+    expect(normTask.isReminder).toBe(true);
+    expect(normTask.reminderMinutesBefore).toBe(60);
   });
 });

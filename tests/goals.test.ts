@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { computeGoalProgress, getGoalPeriodBounds } from "@/lib/goals";
 import { buildHabitLogDocId, HabitLogsByDate } from "@/lib/scoring";
-import { Goal, Habit, PlannerTask } from "@/types/tracker";
+import { Goal, Habit, PlannerTask, Project } from "@/types/tracker";
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
   return {
@@ -159,5 +159,47 @@ describe("goals and milestones", () => {
     });
     const res = computeGoalProgress(goal, [], [], {}, {}, "2027-04-01");
     expect(res.status).toBe("upcoming");
+  });
+
+  it("scores goals linked to projects from project status and project tasks", () => {
+    const projectA: Project = {
+      id: "p1",
+      schemaVersion: 2,
+      name: "Tracker App",
+      description: "",
+      status: "completed",
+      startDate: "2027-01-01",
+      deadline: "2027-02-01",
+      links: [],
+      notes: [],
+      archived: false,
+      archivedAt: null,
+      createdAt: "2027-01-01T00:00:00Z",
+      updatedAt: "2027-01-20T00:00:00Z",
+    };
+    const projectB: Project = {
+      ...projectA,
+      id: "p2",
+      name: "API Refactor",
+      status: "active",
+    };
+    const goal = makeGoal({
+      period: "Q1",
+      linkedProjectIds: ["p1", "p2"],
+    });
+    const tasks: PlannerTask[] = [
+      makeTask({ id: "tp1", projectId: "p2", completed: true, completedDate: "2027-01-10" }),
+      makeTask({ id: "tp2", projectId: "p2", completed: false }),
+    ];
+
+    const res = computeGoalProgress(goal, [], tasks, {}, {}, "2027-02-10", [
+      projectA,
+      projectB,
+    ]);
+    // p1=1.0, p2=0.5 => average 0.75 => 75%
+    expect(res.projectsTotal).toBe(2);
+    expect(res.projectsDone).toBe(1);
+    expect(res.progressPercent).toBe(75);
+    expect(res.status).toBe("on_track");
   });
 });

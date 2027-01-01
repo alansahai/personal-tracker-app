@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   Clock,
   Flag,
+  FolderGit2,
   Layers,
   Pencil,
   Plus,
@@ -79,6 +80,7 @@ export function GoalsView() {
     goals,
     habits,
     tasks,
+    projects,
     logsByDate,
     restDaysByDate,
     selectedYear,
@@ -108,6 +110,7 @@ export function GoalsView() {
   );
   const [linkedHabitIds, setLinkedHabitIds] = useState<string[]>([]);
   const [linkedTaskIds, setLinkedTaskIds] = useState<string[]>([]);
+  const [linkedProjectIds, setLinkedProjectIds] = useState<string[]>([]);
   const [milestones, setMilestones] = useState<GoalMilestone[]>([]);
   const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
   const [saving, setSaving] = useState(false);
@@ -129,6 +132,7 @@ export function GoalsView() {
     setTargetDate(getDefaultGoalTargetDate(selectedYear, "annual"));
     setLinkedHabitIds([]);
     setLinkedTaskIds([]);
+    setLinkedProjectIds([]);
     setMilestones([]);
     setNewMilestoneTitle("");
     setFormError(null);
@@ -144,6 +148,7 @@ export function GoalsView() {
     setTargetDate(goal.targetDate);
     setLinkedHabitIds(goal.linkedHabitIds);
     setLinkedTaskIds(goal.linkedTaskIds);
+    setLinkedProjectIds(goal.linkedProjectIds || []);
     setMilestones(goal.milestones);
     setNewMilestoneTitle("");
     setFormError(null);
@@ -205,6 +210,7 @@ export function GoalsView() {
           targetDate,
           linkedHabitIds,
           linkedTaskIds,
+          linkedProjectIds,
           milestones,
         });
       } else {
@@ -216,6 +222,7 @@ export function GoalsView() {
           targetDate,
           linkedHabitIds,
           linkedTaskIds,
+          linkedProjectIds,
           milestones,
         });
       }
@@ -256,10 +263,11 @@ export function GoalsView() {
           tasks,
           logsByDate,
           restDaysByDate,
-          todayKey
+          todayKey,
+          projects
         ),
       }));
-  }, [goals, habits, tasks, logsByDate, restDaysByDate, selectedYear, periodFilter, todayKey]);
+  }, [goals, habits, tasks, projects, logsByDate, restDaysByDate, selectedYear, periodFilter, todayKey]);
 
   const summary = useMemo(() => {
     let completed = 0;
@@ -285,6 +293,10 @@ export function GoalsView() {
   const taskById = useMemo(
     () => new Map(tasks.map((t) => [t.id, t])),
     [tasks]
+  );
+  const projectById = useMemo(
+    () => new Map(projects.map((p) => [p.id, p])),
+    [projects]
   );
 
   return (
@@ -424,6 +436,9 @@ export function GoalsView() {
               .filter((x): x is NonNullable<typeof x> => Boolean(x));
             const linkedTasksList = goal.linkedTaskIds
               .map((id) => taskById.get(id))
+              .filter((x): x is NonNullable<typeof x> => Boolean(x));
+            const linkedProjectsList = (goal.linkedProjectIds || [])
+              .map((id) => projectById.get(id))
               .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
             const progressBarColor =
@@ -603,8 +618,10 @@ export function GoalsView() {
                   </div>
                 </div>
 
-                {/* Linked Habits & Tasks */}
-                {(linkedHabitsList.length > 0 || linkedTasksList.length > 0) && (
+                {/* Linked Habits, Tasks & Projects */}
+                {(linkedHabitsList.length > 0 ||
+                  linkedTasksList.length > 0 ||
+                  linkedProjectsList.length > 0) && (
                   <div className="mt-4 flex flex-wrap gap-4 border-t border-[var(--border-default)] pt-3 text-xs">
                     {linkedHabitsList.length > 0 && (
                       <div className="space-y-1">
@@ -653,6 +670,33 @@ export function GoalsView() {
                               <Check className="h-3 w-3" />
                               {t.title}
                             </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {linkedProjectsList.length > 0 && (
+                      <div className="space-y-1">
+                        <p className="font-semibold text-[var(--text-secondary)]">
+                          Linked Projects ({result.projectsDone}/
+                          {result.projectsTotal})
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {linkedProjectsList.map((p) => (
+                            <span
+                              key={p.id}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] ${
+                                p.status === "completed"
+                                  ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--tone-green)]"
+                                  : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <FolderGit2 className="h-3 w-3" />
+                              {p.name}
+                              <span className="text-[var(--text-secondary)]">
+                                · {p.status.replace("_", " ")}
+                              </span>
+                            </span>
                           ))}
                         </div>
                       </div>
@@ -880,6 +924,44 @@ export function GoalsView() {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* Link Projects */}
+          {projects.filter((p) => !p.archived || linkedProjectIds.includes(p.id))
+            .length > 0 && (
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-[var(--text-secondary)]">
+                Link Projects
+              </span>
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5">
+                {projects
+                  .filter((p) => !p.archived || linkedProjectIds.includes(p.id))
+                  .map((p) => {
+                    const selected = linkedProjectIds.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          toggleLinkId(
+                            p.id,
+                            linkedProjectIds,
+                            setLinkedProjectIds
+                          )
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                          selected
+                            ? "border-emerald-500/50 bg-emerald-500/15 text-[var(--tone-green)]"
+                            : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        {selected ? "✓ " : ""}
+                        {p.name}
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           )}

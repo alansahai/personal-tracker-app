@@ -6,6 +6,7 @@ import {
   addCalendarDays,
   formatDisplayDate,
   getDeadlineStatus,
+  isTaskAlertDue,
   toLocalDateKey,
 } from "@/lib/dates";
 import {
@@ -43,11 +44,17 @@ export function TodayView({
     restDaysByDate,
     toggleRestDay,
     tasks,
+    projects,
     setHabitLogValue,
     incrementHabitLogValue,
     toggleTaskComplete,
     snoozeTask,
   } = useTracker();
+
+  const projectNames = useMemo(
+    () => new Map(projects.map((p) => [p.id, p.name])),
+    [projects]
+  );
 
   const todayKey = toLocalDateKey(new Date());
   const todayEntries = useMemo(
@@ -95,15 +102,8 @@ export function TodayView({
   const urgentTasks = useMemo(
     () =>
       tasks
-        .filter((t) => !t.completed)
-        .filter((t) => !t.snoozedUntil || t.snoozedUntil <= todayKey)
+        .filter((t) => isTaskAlertDue(t, todayKey))
         .map((t) => ({ task: t, status: getDeadlineStatus(t.deadline, todayKey) }))
-        .filter(
-          ({ status }) =>
-            status.urgency === "overdue" ||
-            status.urgency === "today" ||
-            status.urgency === "soon"
-        )
         .sort((a, b) => a.status.daysDiff - b.status.daysDiff),
     [tasks, todayKey]
   );
@@ -398,6 +398,10 @@ export function TodayView({
                     }`}
                   >
                     {status.label} · {task.tag}
+                    {task.isReminder ? " · Reminder" : ""}
+                    {task.projectId && projectNames.get(task.projectId)
+                      ? ` · ${projectNames.get(task.projectId)}`
+                      : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
