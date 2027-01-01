@@ -5,6 +5,7 @@ import {
   backupFileSchema,
   habitLogSchema,
   habitSchema,
+  normalizeAchievement,
   normalizeDayNote,
   normalizeExpense,
   normalizeExpenseSettings,
@@ -572,5 +573,17 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     expect(longDiary?.title).toBe("Deep work session");
     expect(longDiary?.tags).toEqual(["deepwork", "coding"]);
     expect(longDiary?.prompt).toBe("What moved the needle?");
+
+    const ach = normalizeAchievement("a1", {
+      title: "Winner Hackathon",
+      type: "hackathon",
+      date: "2027-01-19",
+      issuer: "MLH",
+      tags: ["Web", "NextJS"],
+      links: [{ id: "l1", label: "Showcase", url: "https://example.com" }],
+    });
+    expect(ach?.type).toBe("hackathon");
+    expect(ach?.tags).toEqual(["web", "nextjs"]);
+    expect(ach?.links).toHaveLength(1);
   });
 });

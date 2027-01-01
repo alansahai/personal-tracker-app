@@ -128,7 +128,7 @@ export function SettingsView() {
         "application/json"
       );
       setExportSummary(
-        `Exported ${payload.habits.length} habit(s), ${payload.habitLogs.length} v2 log(s), ${payload.logs.length} legacy day(s), ${payload.tasks.length} task(s), ${payload.projects.length} project(s), ${payload.expenses.length} expense(s), ${payload.goals.length} goal(s), and ${payload.dayNotes.length} journal note(s).`
+        `Exported ${payload.habits.length} habit(s), ${payload.habitLogs.length} v2 log(s), ${payload.logs.length} legacy day(s), ${payload.tasks.length} task(s), ${payload.projects.length} project(s), ${payload.expenses.length} expense(s), ${payload.achievements.length} achievement(s), ${payload.goals.length} goal(s), and ${payload.dayNotes.length} journal note(s).`
       );
     } catch (err) {
       setExportError(
@@ -177,7 +177,7 @@ export function SettingsView() {
       const raw = await file.text();
       const res = await importBackupJson(raw);
       setImportStatus(
-        `Restored ${res.restoredHabits} habit(s), ${res.restoredHabitLogs} habit log(s), ${res.restoredTasks} task(s), ${res.restoredProjects} project(s), ${res.restoredExpenses} expense(s), ${res.restoredGoals} goal(s), and ${res.restoredDayNotes} journal note(s).`
+        `Restored ${res.restoredHabits} habit(s), ${res.restoredHabitLogs} habit log(s), ${res.restoredTasks} task(s), ${res.restoredProjects} project(s), ${res.restoredExpenses} expense(s), ${res.restoredAchievements} achievement(s), ${res.restoredGoals} goal(s), and ${res.restoredDayNotes} journal note(s).`
       );
     } catch (err) {
       setImportError(

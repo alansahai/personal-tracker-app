@@ -449,6 +449,7 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       restoredExpenses: 0,
       restoredExpenseRecurrences: 0,
       restoredExpenseSettings: false,
+      restoredAchievements: 0,
       restoredRestDays: 0,
       restoredYearSummaries: 0,
       restoredGoals: 0,
@@ -802,6 +803,62 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
         note: "ok",
         updatedAt: "2027-01-21T21:00:00.000Z",
       })
+    );
+  });
+
+  it("enforces Achievement Vault rules (types, no file upload fields, owner-only)", async () => {
+    const db = ownerDb();
+
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "achievements", "ach-1"), {
+        schemaVersion: 2,
+        title: "Utility Patent Filing",
+        type: "patent",
+        date: "2027-01-25",
+        issuer: "IPO",
+        description: "Deterministic sync",
+        tags: ["architecture"],
+        links: [{ id: "l1", label: "Ref", url: "https://example.com" }],
+        createdAt: "2027-01-25T10:00:00.000Z",
+        updatedAt: "2027-01-25T10:00:00.000Z",
+      })
+    );
+
+    // Invalid achievement type rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "achievements", "ach-bad-type"), {
+        schemaVersion: 2,
+        title: "Unknown Award",
+        type: "medal",
+        date: "2027-01-25",
+        issuer: "Org",
+        description: "",
+        tags: [],
+        links: [],
+        createdAt: "2027-01-25T10:00:00.000Z",
+        updatedAt: "2027-01-25T10:00:00.000Z",
+      })
+    );
+
+    // File upload keys explicitly rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "achievements", "ach-file"), {
+        schemaVersion: 2,
+        title: "Upload Attempt",
+        type: "certificate",
+        date: "2027-01-25",
+        issuer: "Org",
+        description: "",
+        tags: [],
+        links: [],
+        fileUrl: "https://example.com/file.pdf",
+        createdAt: "2027-01-25T10:00:00.000Z",
+        updatedAt: "2027-01-25T10:00:00.000Z",
+      })
+    );
+
+    await assertFails(
+      getDoc(doc(strangerDb(), "users", OWNER_UID, "achievements", "ach-1"))
     );
   });
 });

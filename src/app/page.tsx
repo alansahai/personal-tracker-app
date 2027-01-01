@@ -12,6 +12,7 @@ import { TaskPlannerView } from "@/components/TaskPlannerView";
 import { ProjectsView } from "@/components/ProjectsView";
 import { ExpensesView } from "@/components/ExpensesView";
 import { DiaryView } from "@/components/DiaryView";
+import { VaultView } from "@/components/VaultView";
 import { GoalsView } from "@/components/GoalsView";
 import { SettingsView } from "@/components/SettingsView";
 import { UndoToast } from "@/components/UndoToast";
@@ -22,6 +23,7 @@ import { initPwaInstallListener } from "@/components/PwaInstallButton";
 import { useTracker } from "@/context/TrackerContext";
 import {
   AlertCircle,
+  Award,
   BookOpen,
   CalendarCheck2,
   ChevronDown,
@@ -101,6 +103,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     label: "Diary",
     description: "Long-form daily diary, tags & On This Day",
     Icon: BookOpen,
+  },
+  {
+    id: "vault",
+    label: "Vault",
+    description: "Certificates, patents, hackathons & resume text",
+    Icon: Award,
   },
   {
     id: "goals",
@@ -402,6 +410,7 @@ function AppShell() {
             {activeTab === "projects" && <ProjectsView />}
             {activeTab === "expenses" && <ExpensesView />}
             {activeTab === "diary" && <DiaryView />}
+            {activeTab === "vault" && <VaultView />}
             {activeTab === "goals" && <GoalsView />}
             {activeTab === "settings" && <SettingsView />}
           </ErrorBoundary>

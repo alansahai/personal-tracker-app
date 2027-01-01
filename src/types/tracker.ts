@@ -123,6 +123,7 @@ export type AppTabId =
   | "projects"
   | "expenses"
   | "diary"
+  | "vault"
   | "goals"
   | "settings";
 
@@ -267,6 +268,27 @@ export interface ExpenseRecurrence {
   startDate: string; // YYYY-MM-DD local date
   lastGeneratedDate: string | null;
   active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AchievementType =
+  | "certificate"
+  | "patent"
+  | "hackathon"
+  | "event"
+  | "other";
+
+export interface Achievement {
+  id: string;
+  schemaVersion: number;
+  title: string;
+  type: AchievementType;
+  date: string; // YYYY-MM-DD local date
+  issuer: string;
+  description: string;
+  tags: string[];
+  links: ProjectLink[];
   createdAt: string;
   updatedAt: string;
 }

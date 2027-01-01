@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
 import {
+  AchievementType,
   AppTabId,
   ExpensePaymentMethod,
   HabitType,
@@ -14,6 +15,7 @@ import { deriveHabitLogStatus, isHabitDueOnDate } from "@/lib/scoring";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
   ArrowRight,
+  Award,
   Bell,
   BookOpen,
   CalendarCheck2,
@@ -48,7 +50,8 @@ type PaletteMode =
   | "add-task"
   | "add-habit"
   | "add-project"
-  | "add-expense";
+  | "add-expense"
+  | "add-achievement";
 
 export function CommandPalette({
   open,
@@ -73,6 +76,7 @@ export function CommandPalette({
     addHabit,
     addProject,
     addExpense,
+    addAchievement,
   } = useTracker();
 
   const [mode, setMode] = useState<PaletteMode>("search");
@@ -101,6 +105,11 @@ export function CommandPalette({
     useState<ExpensePaymentMethod>("upi");
   const [expenseNote, setExpenseNote] = useState("");
   const [expenseError, setExpenseError] = useState<string | null>(null);
+
+  // Quick Add Achievement state (text + links only)
+  const [achTitle, setAchTitle] = useState("");
+  const [achType, setAchType] = useState<AchievementType>("certificate");
+  const [achIssuer, setAchIssuer] = useState("");
 
   // Quick Add Habit state
   const [habitTitle, setHabitTitle] = useState("");
@@ -148,6 +157,9 @@ export function CommandPalette({
       setExpenseMethod("upi");
       setExpenseNote("");
       setExpenseError(null);
+      setAchTitle("");
+      setAchType("certificate");
+      setAchIssuer("");
       setHabitTitle("");
       setTimeout(() => inputRef.current?.focus(), 10);
     }
@@ -220,6 +232,19 @@ export function CommandPalette({
           setExpenseAmount("");
           setExpenseError(null);
           setMode("add-expense");
+        },
+      },
+      {
+        id: "quick-add-achievement",
+        group: "Quick Add",
+        label: "Quick Add Achievement",
+        hint: "Vault item",
+        Icon: Award,
+        keywords: "add achievement certificate patent hackathon event vault",
+        run: () => {
+          setAchTitle(queryText.trim());
+          setAchIssuer("");
+          setMode("add-achievement");
         },
       },
       {
@@ -303,6 +328,18 @@ export function CommandPalette({
         keywords: "diary journal write reflection mood tags prompts memories",
         run: () => {
           onNavigate("diary");
+          onClose();
+        },
+      },
+      {
+        id: "nav-vault",
+        group: "Navigate",
+        label: "Go to Achievement Vault",
+        hint: "Vault",
+        Icon: Award,
+        keywords: "achievements certificates patents hackathons resume export",
+        run: () => {
+          onNavigate("vault");
           onClose();
         },
       },
@@ -550,6 +587,28 @@ export function CommandPalette({
     }
   };
 
+  const handleQuickAddAchievement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = achTitle.trim();
+    if (!clean) return;
+    setSubmitting(true);
+    try {
+      await addAchievement({
+        title: clean,
+        type: achType,
+        date: todayKey,
+        issuer: achIssuer.trim(),
+        description: "",
+        tags: [],
+        links: [],
+      });
+      onNavigate("vault");
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (!open) return null;
 
   return (
@@ -591,6 +650,8 @@ export function CommandPalette({
                   ? "Quick Add Project"
                   : mode === "add-expense"
                   ? "Quick Add Expense (INR)"
+                  : mode === "add-achievement"
+                  ? "Quick Add Achievement"
                   : "Quick Add Daily Habit"}
               </span>
               <button
@@ -981,6 +1042,88 @@ export function CommandPalette({
               >
                 <Check className="h-3.5 w-3.5" />
                 {submitting ? "Adding..." : "Log Spend"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === "add-achievement" && (
+          <form onSubmit={handleQuickAddAchievement} className="space-y-3 p-4">
+            <div>
+              <label
+                htmlFor="qa-ach-title"
+                className="block text-xs font-semibold text-[var(--text-secondary)]"
+              >
+                Achievement Title *
+              </label>
+              <input
+                id="qa-ach-title"
+                type="text"
+                autoFocus
+                required
+                value={achTitle}
+                onChange={(e) => setAchTitle(e.target.value)}
+                placeholder="e.g. AWS Certified Developer"
+                className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="qa-ach-type"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Type
+                </label>
+                <select
+                  id="qa-ach-type"
+                  value={achType}
+                  onChange={(e) =>
+                    setAchType(e.target.value as AchievementType)
+                  }
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="certificate">Certificate</option>
+                  <option value="patent">Patent</option>
+                  <option value="hackathon">Hackathon</option>
+                  <option value="event">Event</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="qa-ach-issuer"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Issuer / Organizer
+                </label>
+                <input
+                  id="qa-ach-issuer"
+                  type="text"
+                  value={achIssuer}
+                  onChange={(e) => setAchIssuer(e.target.value)}
+                  placeholder="Optional issuer"
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode("search")}
+                className="rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {submitting ? "Adding..." : "Save to Vault"}
               </button>
             </div>
           </form>

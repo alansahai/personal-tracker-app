@@ -36,6 +36,7 @@ import {
 } from "firebase/firestore";
 import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
+  Achievement,
   CURRENT_SCHEMA_VERSION,
   DayNote,
   Expense,
@@ -60,6 +61,7 @@ import {
   toLocalDateKey,
 } from "@/lib/dates";
 import {
+  normalizeAchievement,
   normalizeDayNote,
   normalizeExpense,
   normalizeExpenseRecurrence,
@@ -146,6 +148,7 @@ interface TrackerContextValue {
   expenses: Expense[];
   expenseRecurrences: ExpenseRecurrence[];
   expenseSettings: ExpenseSettings;
+  achievements: Achievement[];
   goals: Goal[];
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -231,6 +234,17 @@ interface TrackerContextValue {
   ) => Promise<void>;
   deleteExpenseRecurrence: (id: string) => Promise<void>;
   syncRecurringExpenses: (upToDateKey?: string) => Promise<number>;
+  addAchievement: (
+    achievement: Omit<
+      Achievement,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt"
+    >
+  ) => Promise<void>;
+  updateAchievement: (
+    id: string,
+    updates: Partial<Achievement>
+  ) => Promise<void>;
+  deleteAchievement: (id: string) => Promise<void>;
   addGoal: (
     goal: Omit<Goal, "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed">
   ) => Promise<void>;
@@ -305,6 +319,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [expensesReady, setExpensesReady] = useState(false);
   const [recurrencesReady, setRecurrencesReady] = useState(false);
   const recurringSyncInFlightRef = useRef(false);
+  const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [weeklyReviews, setWeeklyReviews] = useState<Record<string, WeeklyReview>>({});
   const [dayNotes, setDayNotes] = useState<Record<string, DayNote>>({});
@@ -369,6 +384,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       ...tasks.map((t) => t.deadline),
       ...projects.map((p) => p.startDate),
       ...projects.map((p) => p.deadline || "").filter(Boolean),
+      ...expenses.map((e) => e.date),
+      ...Object.keys(dayNotes),
+      ...achievements.map((a) => a.date),
     ];
     const configuredYears = Object.keys(profile.yearSettings || {})
       .map(Number)
@@ -389,6 +407,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     habitLogs,
     tasks,
     projects,
+    expenses,
+    dayNotes,
+    achievements,
     goals,
     profile.targetYear,
     profile.yearSettings,
@@ -573,6 +594,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setExpenseSettings(createDefaultExpenseSettings());
       setExpensesReady(false);
       setRecurrencesReady(false);
+      setAchievements([]);
       setGoals([]);
       setWeeklyReviews({});
       setDayNotes({});
@@ -786,6 +808,24 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubAchievements = onSnapshot(
+      query(collection(db, "users", uid, "achievements"), orderBy("date", "desc")),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: Achievement[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeAchievement(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setAchievements(list);
+      },
+      handleSnapError
+    );
+
     return () => {
       unsubSync();
       unsubProfile();
@@ -800,6 +840,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubGoals();
       unsubWeeklyReviews();
       unsubDayNotes();
+      unsubAchievements();
     };
   }, [user, ensureInitialSeed]);
 
@@ -1643,6 +1684,63 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const addAchievement = async (
+    achievement: Omit<
+      Achievement,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt"
+    >
+  ) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    await runWrite(() =>
+      addDoc(collection(db, "users", user.uid, "achievements"), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        title: achievement.title.trim(),
+        type: achievement.type,
+        date: achievement.date,
+        issuer: achievement.issuer.trim(),
+        description: achievement.description.trim(),
+        tags: achievement.tags,
+        links: achievement.links,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+  };
+
+  const updateAchievement = async (
+    id: string,
+    updates: Partial<Achievement>
+  ) => {
+    if (!user) return;
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "achievements", id), {
+        ...updates,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const deleteAchievement = async (id: string) => {
+    if (!user) return;
+    const snapshot = achievements.find((a) => a.id === id);
+    await runWrite(() =>
+      deleteDoc(doc(db, "users", user.uid, "achievements", id))
+    );
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted achievement "${snapshot.title}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "achievements", id), rest)
+          ),
+      });
+    }
+  };
+
   const addGoal = async (
     goal: Omit<
       Goal,
@@ -1874,6 +1972,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         expenses,
         expenseRecurrences,
         expenseSettings,
+        achievements,
         goals,
         signInWithGoogle,
         signOut,
@@ -1902,6 +2001,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         updateExpenseRecurrence,
         deleteExpenseRecurrence,
         syncRecurringExpenses,
+        addAchievement,
+        updateAchievement,
+        deleteAchievement,
         addGoal,
         updateGoal,
         toggleGoalMilestone,

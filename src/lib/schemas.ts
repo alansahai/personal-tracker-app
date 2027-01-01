@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  Achievement,
+  AchievementType,
   CURRENT_SCHEMA_VERSION,
   DayNote,
   Expense,
@@ -205,6 +207,7 @@ export const backupFileSchema = z.object({
   expenses: z.array(z.record(z.string(), z.unknown())).optional(),
   expenseRecurrences: z.array(z.record(z.string(), z.unknown())).optional(),
   expenseSettings: z.record(z.string(), z.unknown()).nullable().optional(),
+  achievements: z.array(z.record(z.string(), z.unknown())).optional(),
   restDays: z.array(z.record(z.string(), z.unknown())).optional(),
   yearSummaries: z.array(z.record(z.string(), z.unknown())).optional(),
   goals: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -1000,6 +1003,88 @@ export function normalizeExpenseRecurrence(
     startDate,
     lastGeneratedDate,
     active: raw.active === undefined ? true : Boolean(raw.active),
+    createdAt,
+    updatedAt,
+  };
+}
+
+export const achievementTypeSchema = z.enum([
+  "certificate",
+  "patent",
+  "hackathon",
+  "event",
+  "other",
+]);
+
+export const achievementSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+    title: z.string().trim().min(1).max(160),
+    type: achievementTypeSchema,
+    date: dateKeySchema,
+    issuer: z.string().max(120).default(""),
+    description: z.string().max(2000).default(""),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+    links: z.array(externalLinkSchema).max(10).default([]),
+    createdAt: z.string().min(10).max(64),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .strict();
+
+export function normalizeAchievement(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): Achievement | null {
+  const title =
+    typeof raw.title === "string" && raw.title.trim()
+      ? raw.title.trim().slice(0, 160)
+      : "";
+  if (!title) return null;
+
+  const typeParsed = achievementTypeSchema.safeParse(raw.type);
+  const type: AchievementType = typeParsed.success
+    ? typeParsed.data
+    : "other";
+  const date =
+    typeof raw.date === "string" && isValidDateKey(raw.date)
+      ? raw.date
+      : fallbackTodayKey;
+  const tags = Array.isArray(raw.tags)
+    ? Array.from(
+        new Set(
+          raw.tags
+            .filter((t): t is string => typeof t === "string")
+            .map((t) => t.trim().toLowerCase().slice(0, 40))
+            .filter(Boolean)
+        )
+      ).slice(0, 20)
+    : [];
+  const nowIso = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : nowIso;
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    title,
+    type,
+    date,
+    issuer: typeof raw.issuer === "string" ? raw.issuer.trim().slice(0, 120) : "",
+    description:
+      typeof raw.description === "string"
+        ? raw.description.slice(0, 2000)
+        : "",
+    tags,
+    links: normalizeExternalLinks(raw.links, 10),
     createdAt,
     updatedAt,
   };

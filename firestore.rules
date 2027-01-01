@@ -240,6 +240,29 @@ service cloud.firestore {
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
     }
 
+    function isValidAchievement(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 160
+        && d.type in ['certificate', 'patent', 'hackathon', 'event', 'other']
+        && isDateKey(d.date)
+        && d.issuer is string
+        && d.issuer.size() <= 120
+        && d.description is string
+        && d.description.size() <= 2000
+        && d.tags is list
+        && d.tags.size() <= 20
+        && d.links is list
+        && d.links.size() <= 10
+        && !('file' in d)
+        && !('fileUrl' in d)
+        && !('attachment' in d)
+        && !('dataUrl' in d)
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
     function isValidWeeklyReview(weekId, d) {
       return weekId.matches('^\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])$')
         && d.weekKey == weekId
@@ -326,6 +349,11 @@ service cloud.firestore {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && settingId == 'config' && isValidExpenseSettings(request.resource.data);
         allow delete: if false;
+      }
+
+      match /achievements/{achievementId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidAchievement(request.resource.data);
       }
 
       match /goals/{goalId} {
