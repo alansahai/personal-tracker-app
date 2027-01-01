@@ -79,17 +79,17 @@ export function DashboardView({
     .toUpperCase();
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5">
       {/* GitHub-style Portfolio Header */}
-      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5">
+      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-emerald-500/15 text-xl font-bold text-[var(--tone-green)]">
+          <div className="flex min-w-0 items-start gap-3.5 sm:items-center sm:gap-4">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-emerald-500/40 bg-emerald-500/15 text-lg font-bold text-[var(--tone-green)] sm:h-16 sm:w-16 sm:text-xl">
               {initials || "AS"}
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-bold tracking-tight">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h1 className="text-lg font-bold tracking-tight sm:text-xl">
                   {profile.displayName}
                 </h1>
                 <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-mono-num text-xs text-[var(--text-secondary)]">
@@ -108,24 +108,24 @@ export function DashboardView({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 sm:shrink-0">
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
-              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-[var(--tone-green)]">
-                <Flame className="h-4 w-4" />
+          <div className="grid grid-cols-3 gap-2 sm:shrink-0 sm:gap-2.5">
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 text-center sm:px-3">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-sm font-bold text-[var(--tone-green)] sm:text-base">
+                <Flame className="h-4 w-4 shrink-0" />
                 {overallStreaks.current}d
               </p>
               <p className="text-[10px] text-[var(--text-secondary)]">Streak</p>
             </div>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
-              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold text-[var(--tone-amber)]">
-                <Trophy className="h-4 w-4" />
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 text-center sm:px-3">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-sm font-bold text-[var(--tone-amber)] sm:text-base">
+                <Trophy className="h-4 w-4 shrink-0" />
                 {overallStreaks.longest}d
               </p>
               <p className="text-[10px] text-[var(--text-secondary)]">Best</p>
             </div>
-            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-center">
-              <p className="flex items-center justify-center gap-1 font-mono-num text-base font-bold">
-                <Target className="h-4 w-4 text-[var(--tone-sky)]" />
+            <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 text-center sm:px-3">
+              <p className="flex items-center justify-center gap-1 font-mono-num text-sm font-bold sm:text-base">
+                <Target className="h-4 w-4 shrink-0 text-[var(--tone-sky)]" />
                 {activeHabits.length}
               </p>
               <p className="text-[10px] text-[var(--text-secondary)]">Habits</p>
@@ -145,9 +145,9 @@ export function DashboardView({
 
       {/* Pinned Yearly Goals */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Pin className="h-4 w-4 text-[var(--tone-green)]" />
+            <Pin className="h-4 w-4 shrink-0 text-[var(--tone-green)]" />
             <h2 className="text-sm font-semibold">
               Pinned {selectedYear} Goals
             </h2>
@@ -155,13 +155,13 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate("habits")}
-            className="flex items-center gap-1 text-xs font-medium text-[var(--tone-green)] hover:underline"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--tone-green)] hover:bg-[var(--bg-subtle)]"
           >
             Manage habits <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {pinnedHabits.map((habit) => {
             const streaks = computeStreaks(habits, logsByDate, habit.id);
             const yearly = countCompletedDaysInYear(
@@ -177,15 +177,15 @@ export function DashboardView({
             return (
               <div
                 key={habit.id}
-                className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4"
+                className="min-w-0 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h3 className="truncate text-sm font-semibold">
                       {habit.title}
                     </h3>
                     {habit.description && (
-                      <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+                      <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">
                         {habit.description}
                       </p>
                     )}
@@ -231,7 +231,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate("tasks")}
-            className="flex items-center gap-1 text-xs font-medium text-[var(--tone-green)] hover:underline"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--tone-green)] hover:bg-[var(--bg-subtle)]"
           >
             Open planner <ArrowRight className="h-3.5 w-3.5" />
           </button>

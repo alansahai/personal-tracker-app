@@ -129,7 +129,7 @@ export function ContributionHeatmap({
     : 0;
 
   return (
-    <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+    <section className="min-w-0 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold sm:text-base">
@@ -155,7 +155,7 @@ export function ContributionHeatmap({
               key={y}
               type="button"
               onClick={() => onYearChange(y)}
-              className={`rounded-lg px-2.5 py-1 font-mono-num text-xs font-medium transition ${
+              className={`min-h-[32px] rounded-lg px-3 py-1 font-mono-num text-xs font-medium transition ${
                 year === y
                   ? "bg-emerald-600 text-white"
                   : "border border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -167,7 +167,13 @@ export function ContributionHeatmap({
         </div>
       </div>
 
-      <div ref={gridRef} className="heatmap-scroll overflow-x-auto pb-2">
+      <div
+        ref={gridRef}
+        tabIndex={0}
+        role="region"
+        aria-label={`${year} habit contribution heatmap`}
+        className="heatmap-scroll overflow-x-auto pb-2 focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--tone-sky)]"
+      >
         <div className="inline-block min-w-full">
           <div className="relative mb-1.5 ml-8 h-4 text-[10px] text-[var(--text-secondary)]">
             {monthMarkers.map((m) => (

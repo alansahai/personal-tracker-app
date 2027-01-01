@@ -73,12 +73,24 @@
   }
 }
 
+html {
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
 html,
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   min-height: 100dvh;
+  overflow-wrap: break-word;
   -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
 }
 
 /* Native <dialog> modal scroll containment & backdrop per Modern Web Guidance */

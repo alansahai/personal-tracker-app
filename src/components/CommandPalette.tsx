@@ -385,7 +385,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-3 pt-16 backdrop-blur-sm sm:pt-24"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 px-3 pt-8 backdrop-blur-sm sm:pt-24"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette and quick add"
@@ -393,7 +393,7 @@ export function CommandPalette({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl">
+      <div className="w-full max-w-lg max-h-[85dvh] overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl">
         {/* Top Header / Search Input */}
         <div className="flex items-center gap-2 border-b border-[var(--border-default)] px-3.5 py-2.5">
           {mode === "search" ? (
@@ -538,7 +538,7 @@ export function CommandPalette({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div>
                 <label
                   htmlFor="qa-task-priority"
@@ -552,7 +552,7 @@ export function CommandPalette({
                   onChange={(e) =>
                     setTaskPriority(e.target.value as TaskPriority)
                   }
-                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
                 >
                   <option value="high">High</option>
                   <option value="medium">Medium</option>
@@ -571,7 +571,7 @@ export function CommandPalette({
                   type="date"
                   value={taskDeadline}
                   onChange={(e) => setTaskDeadline(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono-num text-xs text-[var(--text-primary)]"
                 />
               </div>
               <div>
@@ -586,7 +586,7 @@ export function CommandPalette({
                   type="text"
                   value={taskTag}
                   onChange={(e) => setTaskTag(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
                 />
               </div>
             </div>
@@ -632,7 +632,7 @@ export function CommandPalette({
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div>
                 <label
                   htmlFor="qa-habit-type"
@@ -644,7 +644,7 @@ export function CommandPalette({
                   id="qa-habit-type"
                   value={habitType}
                   onChange={(e) => setHabitType(e.target.value as HabitType)}
-                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
                 >
                   <option value="boolean">Yes / No</option>
                   <option value="count">Count</option>
@@ -666,7 +666,7 @@ export function CommandPalette({
                       min={1}
                       value={habitMin}
                       onChange={(e) => setHabitMin(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono-num text-xs text-[var(--text-primary)]"
                     />
                   </div>
                   <div>
@@ -682,7 +682,7 @@ export function CommandPalette({
                       value={habitUnit}
                       onChange={(e) => setHabitUnit(e.target.value)}
                       placeholder={habitType === "duration" ? "min" : "pages"}
-                      className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+                      className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
                     />
                   </div>
                 </>

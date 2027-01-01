@@ -144,7 +144,7 @@ export function TodayView({
   return (
     <div className="space-y-5">
       {/* Progress Ring Hero */}
-      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5">
+      <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex items-center gap-4">
             <div
@@ -186,10 +186,12 @@ export function TodayView({
               </span>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <SunMedium className="h-4 w-4 text-[var(--tone-amber)]" />
-                <h1 className="text-lg font-bold tracking-tight">Today</h1>
+                <SunMedium className="h-4 w-4 shrink-0 text-[var(--tone-amber)]" />
+                <h1 className="text-lg font-bold tracking-tight sm:text-xl">
+                  Today
+                </h1>
               </div>
               <p className="font-mono-num text-xs text-[var(--text-secondary)]">
                 {formatDisplayDate(todayKey)}
@@ -212,7 +214,7 @@ export function TodayView({
           <button
             type="button"
             onClick={() => toggleRestDay(todayKey).catch(() => {})}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+            className={`inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition sm:w-auto ${
               isRestDay
                 ? "border-[var(--hm-rest-border)] bg-[var(--hm-rest)] text-[var(--tone-sky)]"
                 : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -235,7 +237,7 @@ export function TodayView({
           <button
             type="button"
             onClick={() => onNavigate("habits")}
-            className="flex items-center gap-1 text-xs font-medium text-[var(--tone-green)] hover:underline"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--tone-green)] hover:bg-[var(--bg-subtle)]"
           >
             All habits <ArrowRight className="h-3.5 w-3.5" />
           </button>
@@ -257,9 +259,9 @@ export function TodayView({
               return (
                 <div
                   key={habit.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-3"
+                  className="flex flex-col gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold">
                         {habit.title}
@@ -292,7 +294,7 @@ export function TodayView({
                           entry?.note || ""
                         ).catch(() => {})
                       }
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition sm:w-auto sm:shrink-0 ${
                         status.completed
                           ? "bg-emerald-600 text-white"
                           : "border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-emerald-500/40"
@@ -302,7 +304,7 @@ export function TodayView({
                       {status.completed ? "Done" : "Check In"}
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
                       {habit.type === "duration" && (
                         <button
                           type="button"
@@ -316,7 +318,7 @@ export function TodayView({
                             })
                           }
                           aria-label={`Start focus timer for ${habit.title}`}
-                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
                         >
                           <Timer className="h-3.5 w-3.5" />
                           Focus
@@ -329,14 +331,14 @@ export function TodayView({
                             () => {}
                           )
                         }
-                        className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs font-semibold hover:border-emerald-500/40"
+                        className="min-h-[36px] rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono-num text-xs font-semibold hover:border-emerald-500/40"
                       >
                         +1
                       </button>
                       <button
                         type="button"
                         onClick={() => openQuantLog(habit)}
-                        className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                        className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
                           status.completed
                             ? "bg-emerald-600 text-white"
                             : "border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-emerald-500/40"
@@ -366,7 +368,7 @@ export function TodayView({
           <button
             type="button"
             onClick={() => onNavigate("tasks")}
-            className="flex items-center gap-1 text-xs font-medium text-[var(--tone-green)] hover:underline"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--tone-green)] hover:bg-[var(--bg-subtle)]"
           >
             Planner <ArrowRight className="h-3.5 w-3.5" />
           </button>
@@ -382,9 +384,9 @@ export function TodayView({
             {urgentTasks.map(({ task, status }) => (
               <div
                 key={task.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs"
+                className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{task.title}</p>
                   <p
                     className={`font-mono-num text-[11px] font-medium ${
@@ -398,7 +400,7 @@ export function TodayView({
                     {status.label} · {task.tag}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
                   <button
                     type="button"
                     onClick={() =>
@@ -410,7 +412,7 @@ export function TodayView({
                         minutes: 25,
                       })
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2 py-1 text-[11px] text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
                   >
                     <Timer className="h-3 w-3" />
                     25m
@@ -422,7 +424,7 @@ export function TodayView({
                         () => {}
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2 py-1 text-[11px] hover:border-[var(--tone-sky)]"
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] hover:border-[var(--tone-sky)]"
                   >
                     <AlarmClock className="h-3 w-3" />
                     +1d
@@ -432,7 +434,7 @@ export function TodayView({
                     onClick={() =>
                       toggleTaskComplete(task.id, true).catch(() => {})
                     }
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
                   >
                     <CheckCircle2 className="h-3 w-3" />
                     Done

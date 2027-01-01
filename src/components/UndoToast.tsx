@@ -13,7 +13,7 @@ export function UndoToast() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed right-4 bottom-20 left-4 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow-2xl sm:bottom-6"
+      className="fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] left-4 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow-2xl sm:bottom-6"
     >
       <span className="font-medium text-[var(--text-primary)]">
         {undoAction.label}

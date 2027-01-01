@@ -80,22 +80,22 @@ export function ModalDialog({
         e.preventDefault();
         onClose();
       }}
-      className={`m-auto w-[calc(100%-2rem)] ${maxWidthClass} rounded-xl p-0 shadow-2xl`}
+      className={`m-auto w-[calc(100%-1.5rem)] sm:w-[calc(100%-2rem)] ${maxWidthClass} rounded-2xl p-0 shadow-2xl`}
     >
-      <div className="flex items-center justify-between border-b border-[var(--border-default)] px-5 py-4">
-        <h2 id={titleId} className="text-base font-semibold tracking-tight">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-default)] px-4 py-3.5 sm:px-5 sm:py-4">
+        <h2 id={titleId} className="min-w-0 text-base font-semibold tracking-tight">
           {title}
         </h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close dialog"
-          className="rounded-lg p-1.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-lg p-1.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
-      <div className="max-h-[80dvh] overflow-y-auto p-5">{children}</div>
+      <div className="max-h-[80dvh] overflow-y-auto p-4 sm:p-5">{children}</div>
     </dialog>
   );
 }

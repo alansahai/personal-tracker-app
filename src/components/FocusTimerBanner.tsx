@@ -108,14 +108,14 @@ export function FocusTimerBanner() {
   return (
     <section
       aria-label="Active Focus Timer"
-      className="mb-4 rounded-2xl border border-emerald-500/40 bg-[var(--bg-surface)] p-3.5 shadow-sm"
+      className="mb-4 rounded-2xl border border-emerald-500/40 bg-[var(--bg-surface)] p-4 shadow-sm"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-[var(--tone-green)]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-[var(--tone-green)]">
             <Timer className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-mono-num text-base font-bold">
                 {progress.isComplete
@@ -126,13 +126,13 @@ export function FocusTimerBanner() {
                 {session.targetType === "habit" ? "Habit" : "Task"}
               </span>
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <p className="truncate text-xs text-[var(--text-secondary)]">
               {session.targetTitle} · {progress.loggedMinutes} min elapsed
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
           {!progress.isComplete &&
             (session.status === "running" ? (
               <button

@@ -11,10 +11,12 @@ import {
 import { toLocalDateKey } from "@/lib/dates";
 import { Habit, HabitSchedule, HabitType } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { PageBanner } from "./PageBanner";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
   Archive,
   ArchiveRestore,
+  CalendarCheck2,
   CalendarDays,
   CheckCircle2,
   Edit3,
@@ -28,6 +30,7 @@ import {
 } from "lucide-react";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAY_SHORT = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
 export function HabitTrackerView() {
   const {
@@ -185,37 +188,34 @@ export function HabitTrackerView() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight">
-            Habits &amp; Yearly Goals ({selectedYear})
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Commitments are protected—habits can be edited or archived, never
-            deleted.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="date"
-            aria-label="Log date"
-            value={selectedDate}
-            onChange={(e) =>
-              setSelectedDate(e.target.value || toLocalDateKey(new Date()))
-            }
-            className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-xs outline-none focus:border-emerald-500"
-          />
-          <button
-            type="button"
-            onClick={openNewHabit}
-            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
-          >
-            <Plus className="h-4 w-4" />
-            New Habit
-          </button>
-        </div>
-      </div>
+      <PageBanner
+        title={`Habits & Yearly Goals (${selectedYear})`}
+        subtitle="Commitments are protected—habits can be edited or archived, never deleted."
+        icon={
+          <CalendarCheck2 className="h-4 w-4 shrink-0 text-[var(--tone-green)]" />
+        }
+        actions={
+          <div className="grid w-full grid-cols-[1fr_auto] gap-2 sm:flex sm:w-auto sm:items-center">
+            <input
+              type="date"
+              aria-label="Log date"
+              value={selectedDate}
+              onChange={(e) =>
+                setSelectedDate(e.target.value || toLocalDateKey(new Date()))
+              }
+              className="min-h-[38px] w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-xs outline-none focus:border-emerald-500"
+            />
+            <button
+              type="button"
+              onClick={openNewHabit}
+              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            >
+              <Plus className="h-4 w-4" />
+              New Habit
+            </button>
+          </div>
+        }
+      />
 
       {activeHabits.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center">
@@ -252,11 +252,11 @@ export function HabitTrackerView() {
             return (
               <article
                 key={habit.id}
-                className="flex flex-col justify-between rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--text-secondary)]/50"
+                className="flex flex-col justify-between rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--text-secondary)]/50 sm:p-5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <h3 className="truncate text-sm font-semibold">
                           {habit.title}
@@ -277,7 +277,7 @@ export function HabitTrackerView() {
                         type="button"
                         onClick={() => openEditHabit(habit)}
                         aria-label={`Edit ${habit.title}`}
-                        className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                        className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
@@ -285,14 +285,14 @@ export function HabitTrackerView() {
                         type="button"
                         onClick={() => setArchiveTarget(habit)}
                         aria-label={`Archive ${habit.title}`}
-                        className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-amber-500/10 hover:text-[var(--tone-amber)]"
+                        className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-amber-500/10 hover:text-[var(--tone-amber)]"
                       >
                         <Archive className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--text-secondary)]">
                     <span className="inline-flex items-center gap-1 font-mono-num text-[var(--tone-green)]">
                       <Flame className="h-3.5 w-3.5" />
                       {streaks.current}d streak
@@ -312,7 +312,7 @@ export function HabitTrackerView() {
                     )}
                   </div>
 
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
                     <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-canvas)] px-2 py-0.5">
                       <CalendarDays className="h-3 w-3" />
                       {formatScheduleLabel(habit)}
@@ -341,7 +341,7 @@ export function HabitTrackerView() {
                   )}
                 </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-[var(--border-muted)] pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border-muted)] pt-3">
                   <span className="font-mono-num text-xs text-[var(--text-secondary)]">
                     {habit.type === "boolean"
                       ? metMin
@@ -361,7 +361,7 @@ export function HabitTrackerView() {
                           entry?.note || ""
                         ).catch(() => {})
                       }
-                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                      className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                         metMin
                           ? "bg-emerald-600 text-white hover:bg-emerald-500"
                           : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
@@ -371,7 +371,7 @@ export function HabitTrackerView() {
                       {metMin ? "Logged" : "Mark Done"}
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {habit.type === "duration" && (
                         <button
                           type="button"
@@ -384,7 +384,7 @@ export function HabitTrackerView() {
                               minutes: habit.minTarget,
                             })
                           }
-                          className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--tone-sky)] hover:border-[var(--tone-sky)]"
                         >
                           <Timer className="h-3.5 w-3.5" />
                           Focus
@@ -393,7 +393,7 @@ export function HabitTrackerView() {
                       <button
                         type="button"
                         onClick={() => openLogModal(habit)}
-                        className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                        className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                           metStretch
                             ? "bg-emerald-700 text-white"
                             : metMin
@@ -494,7 +494,7 @@ export function HabitTrackerView() {
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g., Minimum 3 pages every night before sleep"
+              placeholder="e.g., Minimum 3 pages before sleep"
               className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
             />
           </div>
@@ -555,14 +555,16 @@ export function HabitTrackerView() {
                       key={lbl}
                       type="button"
                       onClick={() => toggleWeekday(idx)}
+                      aria-label={lbl}
                       aria-pressed={selected}
-                      className={`rounded-lg border py-1.5 text-[11px] font-medium ${
+                      className={`min-h-[36px] rounded-lg border py-1.5 text-[11px] font-medium ${
                         selected
                           ? "border-emerald-500 bg-emerald-500/15 text-[var(--tone-green)]"
                           : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
                       }`}
                     >
-                      {lbl}
+                      <span className="sm:hidden">{WEEKDAY_SHORT[idx]}</span>
+                      <span className="hidden sm:inline">{lbl}</span>
                     </button>
                   );
                 })}
@@ -610,7 +612,7 @@ export function HabitTrackerView() {
                     if (opt.id === "duration") setUnit("mins");
                     if (opt.id === "count" && unit === "mins") setUnit("pages");
                   }}
-                  className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                  className={`min-h-[38px] rounded-xl border px-2 py-2 text-xs font-medium transition sm:px-3 ${
                     type === opt.id
                       ? "border-emerald-500 bg-emerald-500/15 text-[var(--tone-green)]"
                       : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
@@ -623,8 +625,8 @@ export function HabitTrackerView() {
           </div>
 
           {type !== "boolean" && (
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div className="col-span-2 sm:col-span-1">
                 <label
                   htmlFor="habit-unit"
                   className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"

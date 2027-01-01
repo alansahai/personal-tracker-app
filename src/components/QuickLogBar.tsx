@@ -78,10 +78,10 @@ export function QuickLogBar() {
   if (activeHabits.length === 0) return null;
 
   return (
-    <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
-      <div className="mb-3 flex items-center justify-between">
+    <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Zap className="h-4 w-4 text-[var(--tone-green)]" />
+          <Zap className="h-4 w-4 shrink-0 text-[var(--tone-green)]" />
           <h2 className="text-sm font-semibold">5-Second Quick Log · Today</h2>
         </div>
         <span className="font-mono-num text-xs text-[var(--text-secondary)]">
@@ -104,7 +104,7 @@ export function QuickLogBar() {
               <button
                 type="button"
                 onClick={() => handleTapHabit(habit)}
-                className={`group flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
+                className={`group flex min-h-[38px] items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition active:scale-[0.98] ${
                   metStretch
                     ? "border-emerald-400/60 bg-emerald-500/20 text-[var(--tone-green)]"
                     : metMin
@@ -147,7 +147,7 @@ export function QuickLogBar() {
                     incrementHabitLogValue(todayKey, habit, 1).catch(() => {})
                   }
                   aria-label={`Add 1 ${habit.unit} to ${habit.title}`}
-                  className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-2 font-mono-num text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-emerald-500/40 hover:text-[var(--tone-green)]"
+                  className="min-h-[38px] min-w-[38px] rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 font-mono-num text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-emerald-500/40 hover:text-[var(--tone-green)]"
                 >
                   +1
                 </button>

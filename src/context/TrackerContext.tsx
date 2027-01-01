@@ -707,11 +707,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
           : "";
       const isWindowOpenError =
         err instanceof TypeError && err.message.toLowerCase().includes("open");
-      if (
-        code === "auth/popup-blocked" ||
-        code === "auth/cancelled-popup-request" ||
-        isWindowOpenError
-      ) {
+      if (code === "auth/popup-blocked" || isWindowOpenError) {
         await signInWithRedirect(auth, googleProvider);
         return;
       }

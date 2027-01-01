@@ -43,18 +43,18 @@ export function MonthlyRecapCard({ year }: { year: number }) {
             type="button"
             onClick={prevMonth}
             aria-label="Previous month"
-            className="rounded-lg border border-[var(--border-default)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-[116px] text-center text-xs font-medium">
+          <span className="min-w-[110px] text-center text-xs font-medium">
             {recap.monthLabel}
           </span>
           <button
             type="button"
             onClick={nextMonth}
             aria-label="Next month"
-            className="rounded-lg border border-[var(--border-default)] p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>

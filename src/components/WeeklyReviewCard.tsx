@@ -76,12 +76,12 @@ export function WeeklyReviewCard() {
   return (
     <section
       aria-label="Weekly review and insights"
-      className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5"
+      className="min-w-0 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-[var(--tone-sky)]" />
+            <BarChart3 className="h-4 w-4 shrink-0 text-[var(--tone-sky)]" />
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Weekly Review &amp; Insights ({report.currentWeek.weekKey})
             </h2>
@@ -112,7 +112,7 @@ export function WeeklyReviewCard() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="grid w-full grid-cols-2 gap-2 text-xs sm:flex sm:w-auto sm:shrink-0">
           <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1.5 text-center">
             <span className="block text-[10px] text-[var(--text-secondary)]">
               This Week
@@ -134,8 +134,8 @@ export function WeeklyReviewCard() {
 
       {/* Consistency by Weekday (Mon-Sun over last 8 weeks) */}
       <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5">
-          <div className="mb-3 flex items-center justify-between">
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 sm:p-3.5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-[var(--text-primary)]">
               Consistency by Weekday (8-week rolling)
             </h3>
@@ -147,7 +147,7 @@ export function WeeklyReviewCard() {
             )}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
             {report.weekdayStats.map((day) => {
               const isBest =
                 report.bestWeekday?.dayIndex === day.dayIndex &&
@@ -200,16 +200,16 @@ export function WeeklyReviewCard() {
                 Zero unexcused streak breaks across the last 14 days!
               </p>
             ) : (
-              <ul className="mt-2 space-y-1.5">
+              <ul className="mt-2 space-y-2 sm:space-y-1.5">
                 {report.recentStreakBreaks.slice(0, 4).map((brk) => (
                   <li
                     key={brk.dateKey}
-                    className="flex items-start justify-between gap-2 text-[11px]"
+                    className="flex flex-col gap-0.5 text-[11px] sm:flex-row sm:items-start sm:justify-between sm:gap-2"
                   >
                     <span className="shrink-0 font-medium text-[var(--text-secondary)]">
                       {brk.weekdayLabel} · {formatShortDate(brk.dateKey)}
                     </span>
-                    <span className="truncate text-right text-[var(--text-primary)]">
+                    <span className="min-w-0 text-[var(--text-primary)] sm:truncate sm:text-right">
                       Missed:{" "}
                       {brk.missedHabits.map((h) => h.title).join(", ")}
                     </span>
@@ -298,7 +298,7 @@ export function WeeklyReviewCard() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-[11px] text-[var(--text-secondary)]">
             {savedNotice ? (
               <span className="inline-flex items-center gap-1 text-[var(--tone-green)]">
@@ -314,7 +314,7 @@ export function WeeklyReviewCard() {
           <button
             type="submit"
             disabled={saving}
-            className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-60"
+            className="min-h-[38px] w-full shrink-0 whitespace-nowrap rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-60 sm:w-auto"
           >
             {saving ? "Saving..." : "Save Weekly Note"}
           </button>

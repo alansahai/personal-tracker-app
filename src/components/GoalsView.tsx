@@ -11,6 +11,7 @@ import {
 import { formatShortDate, toLocalDateKey } from "@/lib/dates";
 import { formatScheduleLabel } from "@/lib/scoring";
 import { ModalDialog } from "./ModalDialog";
+import { PageBanner } from "./PageBanner";
 import {
   AlertTriangle,
   Calendar,
@@ -21,6 +22,7 @@ import {
   Layers,
   Pencil,
   Plus,
+  Target,
   Trash2,
   TrendingUp,
 } from "lucide-react";
@@ -286,37 +288,34 @@ export function GoalsView() {
   );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)]">
-            Goals &amp; Milestones
-          </h2>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Connect annual and quarterly objectives directly to your habits and
-            planner deliverables.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
-        >
-          <Plus className="h-4 w-4" />
-          New Goal
-        </button>
-      </div>
+    <div className="space-y-5">
+      <PageBanner
+        title="Goals & Milestones"
+        subtitle="Connect annual and quarterly objectives directly to your habits and planner deliverables."
+        icon={
+          <Target className="h-4 w-4 shrink-0 text-[var(--tone-green)]" />
+        }
+        actions={
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 sm:w-auto"
+          >
+            <Plus className="h-4 w-4" />
+            New Goal
+          </button>
+        }
+      />
 
       {/* Filters + Year selector */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 sm:p-3.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setPeriodFilter("all")}
-            className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
               periodFilter === "all"
-                ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                ? "bg-[var(--bg-subtle)] text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)]"
             }`}
           >
@@ -327,9 +326,9 @@ export function GoalsView() {
               key={opt.value}
               type="button"
               onClick={() => setPeriodFilter(opt.value)}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`min-h-[34px] rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                 periodFilter === opt.value
-                  ? "bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                  ? "bg-[var(--bg-subtle)] text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)]"
               }`}
             >
@@ -349,7 +348,7 @@ export function GoalsView() {
             id="goals-year-select"
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)]"
+            className="min-h-[34px] rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono-num text-xs font-semibold text-[var(--text-primary)]"
           >
             {availableYears.map((y) => (
               <option key={y} value={y}>
@@ -362,35 +361,35 @@ export function GoalsView() {
 
       {/* Stats row */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
+        <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5">
           <p className="text-[11px] font-medium text-[var(--text-secondary)]">
             Showing
           </p>
-          <p className="mt-1 text-lg font-bold text-[var(--text-primary)]">
+          <p className="mt-1 font-mono-num text-lg font-bold text-[var(--text-primary)]">
             {summary.total} {summary.total === 1 ? "goal" : "goals"}
           </p>
         </div>
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
+        <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5">
           <p className="text-[11px] font-medium text-[var(--text-secondary)]">
             On Track
           </p>
-          <p className="mt-1 text-lg font-bold text-[var(--tone-sky)]">
+          <p className="mt-1 font-mono-num text-lg font-bold text-[var(--tone-sky)]">
             {summary.onTrack}
           </p>
         </div>
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
+        <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5">
           <p className="text-[11px] font-medium text-[var(--text-secondary)]">
             Needs Focus
           </p>
-          <p className="mt-1 text-lg font-bold text-[var(--tone-amber)]">
+          <p className="mt-1 font-mono-num text-lg font-bold text-[var(--tone-amber)]">
             {summary.behind}
           </p>
         </div>
-        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
+        <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5">
           <p className="text-[11px] font-medium text-[var(--text-secondary)]">
             Completed
           </p>
-          <p className="mt-1 text-lg font-bold text-[var(--tone-green)]">
+          <p className="mt-1 font-mono-num text-lg font-bold text-[var(--tone-green)]">
             {summary.completed}
           </p>
         </div>
@@ -400,10 +399,10 @@ export function GoalsView() {
       {evaluatedGoals.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center">
           <Flag className="mx-auto h-8 w-8 text-[var(--text-secondary)]" />
-          <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
+          <h2 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
             No {periodFilter === "all" ? "" : `${periodFilter} `}goals in{" "}
             {selectedYear} yet
-          </h3>
+          </h2>
           <p className="mx-auto mt-1 max-w-md text-xs text-[var(--text-secondary)]">
             Set an annual theme or quarterly milestone and link existing habits
             and tasks so progress updates automatically as you log each day.
@@ -439,7 +438,7 @@ export function GoalsView() {
                 key={goal.id}
                 className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5"
               >
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
@@ -458,9 +457,9 @@ export function GoalsView() {
                       </span>
                     </div>
 
-                    <h3 className="text-base font-bold text-[var(--text-primary)]">
+                    <h2 className="text-base font-bold text-[var(--text-primary)]">
                       {goal.title}
-                    </h3>
+                    </h2>
                     {goal.description && (
                       <p className="text-xs text-[var(--text-secondary)]">
                         {goal.description}
@@ -468,7 +467,7 @@ export function GoalsView() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-[var(--border-muted)] pt-2.5 sm:border-0 sm:pt-0">
                     <button
                       type="button"
                       onClick={() =>
@@ -479,7 +478,7 @@ export function GoalsView() {
                           ? `Reopen goal ${goal.title}`
                           : `Mark goal ${goal.title} completed`
                       }
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                      className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                         goal.completed
                           ? "border-emerald-500/40 bg-emerald-500/15 text-[var(--tone-green)]"
                           : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -492,7 +491,7 @@ export function GoalsView() {
                       type="button"
                       onClick={() => openEditModal(goal)}
                       aria-label={`Edit goal ${goal.title}`}
-                      className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -500,7 +499,7 @@ export function GoalsView() {
                       type="button"
                       onClick={() => deleteGoal(goal.id)}
                       aria-label={`Delete goal ${goal.title}`}
-                      className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-[var(--tone-rose)]"
+                      className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-[var(--tone-rose)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

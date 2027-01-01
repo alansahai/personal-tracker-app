@@ -120,7 +120,7 @@ export function NotificationBar({
             {urgentTasks.map(({ task, status }) => (
               <li
                 key={task.id}
-                className="flex items-center justify-between gap-3 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2 text-xs"
+                className="flex flex-col gap-2 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:py-2"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <Clock
@@ -137,7 +137,7 @@ export function NotificationBar({
                     {status.label}
                   </span>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex shrink-0 items-center justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
@@ -145,7 +145,7 @@ export function NotificationBar({
                         () => {}
                       )
                     }
-                    className="flex items-center gap-1 rounded-md border border-[var(--border-default)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="flex min-h-[32px] items-center gap-1 rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     <AlarmClock className="h-3 w-3" />
                     +1d
@@ -155,7 +155,7 @@ export function NotificationBar({
                     onClick={() =>
                       toggleTaskComplete(task.id, true).catch(() => {})
                     }
-                    className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-[var(--tone-green)] hover:bg-emerald-500/20"
+                    className="flex min-h-[32px] items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-[var(--tone-green)] hover:bg-emerald-500/20"
                   >
                     <CheckCircle2 className="h-3 w-3" />
                     Done

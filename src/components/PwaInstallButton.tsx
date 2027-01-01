@@ -118,11 +118,11 @@ export function PwaInstallButton({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={handleClick}
         disabled={installing}
-        className={`inline-flex items-center gap-1.5 rounded-xl border font-semibold transition ${
+        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border font-semibold transition ${
           hasPrompt
             ? "border-emerald-500/50 bg-emerald-600 text-white hover:bg-emerald-500"
             : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-emerald-500/40"
-        } ${compact ? "px-2.5 py-1.5 text-xs" : "px-3.5 py-2 text-xs"} disabled:opacity-60`}
+        } ${compact ? "px-3 py-1.5 text-xs" : "px-3.5 py-2 text-xs"} disabled:opacity-60`}
       >
         <Smartphone className="h-3.5 w-3.5" />
         <span>

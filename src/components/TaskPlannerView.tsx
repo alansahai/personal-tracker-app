@@ -15,6 +15,7 @@ import {
   TaskSubtask,
 } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
+import { PageBanner } from "./PageBanner";
 import { startFocusSession } from "./FocusTimerBanner";
 import { generateTasksIcs } from "@/lib/ics";
 import { triggerFileDownload } from "@/lib/download";
@@ -25,6 +26,7 @@ import {
   Circle,
   Download,
   Edit3,
+  ListTodo,
   Plus,
   Repeat,
   Timer,
@@ -138,46 +140,43 @@ export function TaskPlannerView() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight">
-            Personal Task &amp; Deadline Planner
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Track priority deadlines, subtasks, recurring tasks, and snoozed
-            reminders separately from your calendar.
-          </p>
-        </div>
+      <PageBanner
+        title="Personal Task & Deadline Planner"
+        subtitle="Track priority deadlines, subtasks, recurring tasks, and snoozed reminders separately from your calendar."
+        icon={
+          <ListTodo className="h-4 w-4 shrink-0 text-[var(--tone-sky)]" />
+        }
+        actions={
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+            <button
+              type="button"
+              disabled={tasks.filter((t) => !t.completed).length === 0}
+              onClick={() => {
+                const ics = generateTasksIcs(tasks, { includeCompleted: false });
+                triggerFileDownload(
+                  `alan-deadlines-${todayKey}.ics`,
+                  ics,
+                  "text/calendar;charset=utf-8"
+                );
+              }}
+              title="Download active deadlines as an iCalendar (.ics) file"
+              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-emerald-500/40 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5 text-[var(--tone-sky)]" />
+              Export .ics
+            </button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={tasks.filter((t) => !t.completed).length === 0}
-            onClick={() => {
-              const ics = generateTasksIcs(tasks, { includeCompleted: false });
-              triggerFileDownload(
-                `alan-deadlines-${todayKey}.ics`,
-                ics,
-                "text/calendar;charset=utf-8"
-              );
-            }}
-            title="Download active deadlines as an iCalendar (.ics) file"
-            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-emerald-500/40 disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5 text-[var(--tone-sky)]" />
-            Export .ics
-          </button>
-
-          <button
-            type="button"
-            onClick={openNewTask}
-            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
-          >
-            <Plus className="h-4 w-4" />
-            New Deadline
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={openNewTask}
+              className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+            >
+              <Plus className="h-4 w-4" />
+              New Deadline
+            </button>
+          </div>
+        }
+      />
 
       <div className="flex gap-2">
         {(
@@ -196,7 +195,7 @@ export function TaskPlannerView() {
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
+            className={`min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
               tab === item.id
                 ? "bg-[var(--bg-surface)] text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -233,7 +232,7 @@ export function TaskPlannerView() {
             return (
               <div
                 key={task.id}
-                className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--text-secondary)]/50"
+                className="flex flex-col gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--text-secondary)]/50 sm:flex-row sm:items-start sm:justify-between sm:p-5"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   <button
@@ -246,7 +245,7 @@ export function TaskPlannerView() {
                     aria-label={
                       task.completed ? "Mark incomplete" : "Mark complete"
                     }
-                    className="mt-0.5 shrink-0 text-[var(--text-secondary)] hover:text-[var(--tone-green)]"
+                    className="mt-0.5 flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--tone-green)]"
                   >
                     {task.completed ? (
                       <CheckCircle2 className="h-5 w-5 text-[var(--tone-green)]" />
@@ -296,7 +295,7 @@ export function TaskPlannerView() {
 
                     {/* Subtasks checklist */}
                     {taskSubtasks.length > 0 && (
-                      <div className="mt-2.5 space-y-1 border-l-2 border-[var(--border-default)] pl-3">
+                      <div className="mt-2.5 space-y-1.5 border-l-2 border-[var(--border-default)] pl-3">
                         <p className="font-mono-num text-[10px] text-[var(--text-secondary)]">
                           Subtasks {doneSubtasks}/{taskSubtasks.length}
                         </p>
@@ -311,7 +310,7 @@ export function TaskPlannerView() {
                               onChange={() =>
                                 toggleSubtask(task.id, st.id).catch(() => {})
                               }
-                              className="h-3.5 w-3.5 rounded"
+                              className="h-4 w-4 rounded accent-emerald-500"
                             />
                             <span
                               className={
@@ -327,27 +326,13 @@ export function TaskPlannerView() {
                       </div>
                     )}
 
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                      <CalendarClock
-                        className={`h-3.5 w-3.5 ${
-                          task.completed
-                            ? "text-[var(--text-secondary)]"
-                            : status.urgency === "overdue"
-                            ? "text-[var(--tone-rose)]"
-                            : status.urgency === "today"
-                            ? "text-[var(--tone-amber)]"
-                            : status.urgency === "soon"
-                            ? "text-[var(--tone-sky)]"
-                            : "text-[var(--text-secondary)]"
-                        }`}
-                      />
-                      <span className="font-mono-num text-[var(--text-secondary)]">
-                        {formatShortDate(task.deadline.split("T")[0])}
-                      </span>
-                      {!task.completed && (
-                        <span
-                          className={`font-medium ${
-                            status.urgency === "overdue"
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CalendarClock
+                          className={`h-3.5 w-3.5 ${
+                            task.completed
+                              ? "text-[var(--text-secondary)]"
+                              : status.urgency === "overdue"
                               ? "text-[var(--tone-rose)]"
                               : status.urgency === "today"
                               ? "text-[var(--tone-amber)]"
@@ -355,20 +340,36 @@ export function TaskPlannerView() {
                               ? "text-[var(--tone-sky)]"
                               : "text-[var(--text-secondary)]"
                           }`}
-                        >
-                          · {status.label}
+                        />
+                        <span className="font-mono-num text-[var(--text-secondary)]">
+                          {formatShortDate(task.deadline.split("T")[0])}
                         </span>
-                      )}
+                        {!task.completed && (
+                          <span
+                            className={`font-medium ${
+                              status.urgency === "overdue"
+                                ? "text-[var(--tone-rose)]"
+                                : status.urgency === "today"
+                                ? "text-[var(--tone-amber)]"
+                                : status.urgency === "soon"
+                                ? "text-[var(--tone-sky)]"
+                                : "text-[var(--text-secondary)]"
+                            }`}
+                          >
+                            · {status.label}
+                          </span>
+                        )}
+                      </span>
 
                       {!task.completed && (
-                        <span className="flex items-center gap-1 pl-1">
+                        <span className="flex items-center gap-1">
                           {isSnoozed ? (
                             <button
                               type="button"
                               onClick={() =>
                                 snoozeTask(task.id, null).catch(() => {})
                               }
-                              className="rounded border border-[var(--border-default)] px-1.5 py-0.5 text-[10px] hover:border-[var(--tone-sky)]"
+                              className="min-h-[28px] rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[11px] hover:border-[var(--tone-sky)]"
                             >
                               Unsnooze
                             </button>
@@ -382,7 +383,7 @@ export function TaskPlannerView() {
                                     addCalendarDays(todayKey, 1)
                                   ).catch(() => {})
                                 }
-                                className="rounded border border-[var(--border-default)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                className="min-h-[28px] rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               >
                                 Snooze +1d
                               </button>
@@ -394,7 +395,7 @@ export function TaskPlannerView() {
                                     addCalendarDays(todayKey, 3)
                                   ).catch(() => {})
                                 }
-                                className="rounded border border-[var(--border-default)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                className="min-h-[28px] rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               >
                                 +3d
                               </button>
@@ -406,7 +407,7 @@ export function TaskPlannerView() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-[var(--border-muted)] pt-2.5 sm:border-0 sm:pt-0">
                   {!task.completed && (
                     <button
                       type="button"
@@ -420,7 +421,7 @@ export function TaskPlannerView() {
                         })
                       }
                       aria-label={`Focus 25m on ${task.title}`}
-                      className="rounded-lg p-1.5 text-[var(--tone-sky)] hover:bg-sky-500/10"
+                      className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--tone-sky)] hover:bg-sky-500/10 sm:border-0 sm:bg-transparent"
                     >
                       <Timer className="h-3.5 w-3.5" />
                     </button>
@@ -429,7 +430,7 @@ export function TaskPlannerView() {
                     type="button"
                     onClick={() => openEditTask(task)}
                     aria-label={`Edit ${task.title}`}
-                    className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                    className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:border-0 sm:bg-transparent"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                   </button>
@@ -437,7 +438,7 @@ export function TaskPlannerView() {
                     type="button"
                     onClick={() => deleteTask(task.id).catch(() => {})}
                     aria-label={`Delete ${task.title}`}
-                    className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--tone-rose)]"
+                    className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--tone-rose)] sm:border-0 sm:bg-transparent"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -490,7 +491,7 @@ export function TaskPlannerView() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="task-deadline"
