@@ -18,6 +18,7 @@ import {
   BackupFileData,
   backupFileSchema,
   normalizeAchievement,
+  normalizeCalendarEvent,
   normalizeDayNote,
   normalizeExpense,
   normalizeExpenseRecurrence,
@@ -51,6 +52,7 @@ export interface BackupPayloadV2 {
   expenseRecurrences: Array<Record<string, unknown> & { id: string }>;
   expenseSettings: Record<string, unknown> | null;
   achievements: Array<Record<string, unknown> & { id: string }>;
+  calendarEvents: Array<Record<string, unknown> & { id: string }>;
   restDays: Array<Record<string, unknown> & { id: string }>;
   yearSummaries: Array<Record<string, unknown> & { id: string }>;
   goals: Array<Record<string, unknown> & { id: string }>;
@@ -78,6 +80,7 @@ export async function exportUserDataReadOnly(
     expenseRecSnap,
     expenseSettingsSnap,
     achievementsSnap,
+    calendarEventsSnap,
     restDaysSnap,
     yearSummariesSnap,
     goalsSnap,
@@ -94,6 +97,7 @@ export async function exportUserDataReadOnly(
     getDocs(collection(firestore, "users", uid, "expenseRecurrences")),
     getDoc(doc(firestore, "users", uid, "expenseSettings", "config")),
     getDocs(collection(firestore, "users", uid, "achievements")),
+    getDocs(collection(firestore, "users", uid, "calendarEvents")),
     getDocs(collection(firestore, "users", uid, "restDays")),
     getDocs(collection(firestore, "users", uid, "yearSummaries")),
     getDocs(collection(firestore, "users", uid, "goals")),
@@ -127,6 +131,7 @@ export async function exportUserDataReadOnly(
       ? (expenseSettingsSnap.data() as Record<string, unknown>)
       : null,
     achievements: mapDocs(achievementsSnap.docs),
+    calendarEvents: mapDocs(calendarEventsSnap.docs),
     restDays: mapDocs(restDaysSnap.docs),
     yearSummaries: mapDocs(yearSummariesSnap.docs),
     goals: mapDocs(goalsSnap.docs),
@@ -247,6 +252,7 @@ export interface BackupImportResult {
   restoredExpenseRecurrences: number;
   restoredExpenseSettings: boolean;
   restoredAchievements: number;
+  restoredCalendarEvents: number;
   restoredRestDays: number;
   restoredYearSummaries: number;
   restoredGoals: number;
@@ -468,6 +474,24 @@ export async function importBackupToFirestore(
     restoredAchievements++;
   }
 
+  let restoredCalendarEvents = 0;
+  for (const rawCal of backup.calendarEvents || []) {
+    const id = typeof rawCal.id === "string" ? rawCal.id : "";
+    if (!id) continue;
+    const normalized = normalizeCalendarEvent(id, rawCal);
+    if (!normalized) continue;
+    const { id: _id, ...rest } = normalized;
+    void _id;
+    ops.push({
+      ref: doc(firestore, "users", uid, "calendarEvents", id),
+      data: {
+        ...rest,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      },
+    });
+    restoredCalendarEvents++;
+  }
+
   let restoredRestDays = 0;
   for (const rawRest of backup.restDays || []) {
     const id = typeof rawRest.id === "string" ? rawRest.id : "";
@@ -562,6 +586,7 @@ export async function importBackupToFirestore(
     restoredExpenseRecurrences,
     restoredExpenseSettings,
     restoredAchievements,
+    restoredCalendarEvents,
     restoredRestDays,
     restoredYearSummaries,
     restoredGoals,

@@ -38,12 +38,14 @@ import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
   Achievement,
   CURRENT_SCHEMA_VERSION,
+  CalendarEvent,
   DayNote,
   Expense,
   ExpenseCategory,
   ExpenseRecurrence,
   ExpenseSettings,
   Goal,
+  GoogleCalendarStatus,
   Habit,
   HabitLog,
   JournalMood,
@@ -63,11 +65,13 @@ import {
 } from "@/lib/dates";
 import {
   normalizeAchievement,
+  normalizeCalendarEvent,
   normalizeDayNote,
   normalizeExpense,
   normalizeExpenseRecurrence,
   normalizeExpenseSettings,
   normalizeGoal,
+  normalizeGoogleCalendarStatus,
   normalizeHabit,
   normalizeHabitLog,
   normalizeProfile,
@@ -77,6 +81,10 @@ import {
   normalizeWeeklyReview,
   normalizeYearSummary,
 } from "@/lib/schemas";
+import {
+  createDefaultGoogleCalendarStatus,
+  sortCalendarEvents,
+} from "@/lib/calendar-events";
 import {
   computeDueRecurringExpenses,
   createDefaultExpenseSettings,
@@ -151,6 +159,9 @@ interface TrackerContextValue {
   expenseRecurrences: ExpenseRecurrence[];
   expenseSettings: ExpenseSettings;
   achievements: Achievement[];
+  calendarEvents: CalendarEvent[];
+  googleCalendarStatus: GoogleCalendarStatus;
+  calendarSyncing: boolean;
   goals: Goal[];
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -251,6 +262,9 @@ interface TrackerContextValue {
     updates: Partial<Achievement>
   ) => Promise<void>;
   deleteAchievement: (id: string) => Promise<void>;
+  connectGoogleCalendar: () => Promise<void>;
+  syncGoogleCalendar: (silent?: boolean) => Promise<void>;
+  disconnectGoogleCalendar: () => Promise<void>;
   addGoal: (
     goal: Omit<Goal, "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed">
   ) => Promise<void>;
@@ -326,6 +340,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [recurrencesReady, setRecurrencesReady] = useState(false);
   const recurringSyncInFlightRef = useRef(false);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [googleCalendarStatus, setGoogleCalendarStatus] =
+    useState<GoogleCalendarStatus>(() => createDefaultGoogleCalendarStatus());
+  const [calendarSyncing, setCalendarSyncing] = useState(false);
+  const calendarSyncInFlightRef = useRef(false);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [weeklyReviews, setWeeklyReviews] = useState<Record<string, WeeklyReview>>({});
   const [dayNotes, setDayNotes] = useState<Record<string, DayNote>>({});
@@ -601,6 +620,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setExpensesReady(false);
       setRecurrencesReady(false);
       setAchievements([]);
+      setCalendarEvents([]);
+      setGoogleCalendarStatus(createDefaultGoogleCalendarStatus());
       setGoals([]);
       setWeeklyReviews({});
       setDayNotes({});
@@ -832,6 +853,41 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubCalendarEvents = onSnapshot(
+      query(
+        collection(db, "users", uid, "calendarEvents"),
+        orderBy("startDate", "asc")
+      ),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: CalendarEvent[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeCalendarEvent(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setCalendarEvents(sortCalendarEvents(list));
+      },
+      handleSnapError
+    );
+
+    const unsubCalendarMeta = onSnapshot(
+      doc(db, "users", uid, "calendarMeta", "googleCalendar"),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        setGoogleCalendarStatus(
+          snap.exists()
+            ? normalizeGoogleCalendarStatus(snap.data() as Record<string, unknown>)
+            : createDefaultGoogleCalendarStatus()
+        );
+      },
+      handleSnapError
+    );
+
     return () => {
       unsubSync();
       unsubProfile();
@@ -847,6 +903,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubWeeklyReviews();
       unsubDayNotes();
       unsubAchievements();
+      unsubCalendarEvents();
+      unsubCalendarMeta();
     };
   }, [user, ensureInitialSeed]);
 
@@ -2010,6 +2068,144 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     return runWrite(() => executeMigrationPlan(db, user.uid, plan));
   };
 
+  const syncGoogleCalendar = useCallback(
+    async (silent = false) => {
+      if (!user || calendarSyncInFlightRef.current) return;
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      calendarSyncInFlightRef.current = true;
+      if (!silent) {
+        setCalendarSyncing(true);
+        setDataError(null);
+      }
+      try {
+        const idToken = await user.getIdToken();
+        const origin =
+          typeof window !== "undefined" ? window.location.origin : "";
+        const res = await fetch("/api/gcal/sync", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ origin }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(json.error || "Google Calendar sync failed.");
+        }
+      } catch (err) {
+        if (!silent) {
+          setDataError(
+            err instanceof Error ? err.message : "Google Calendar sync failed."
+          );
+        }
+      } finally {
+        calendarSyncInFlightRef.current = false;
+        if (!silent) setCalendarSyncing(false);
+      }
+    },
+    [user]
+  );
+
+  const connectGoogleCalendar = useCallback(async () => {
+    if (!user) throw new Error("Sign in first to connect Google Calendar.");
+    setDataError(null);
+    const idToken = await user.getIdToken();
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const res = await fetch("/api/gcal/auth-url", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ origin }),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      url?: string;
+      error?: string;
+    };
+    if (!res.ok || !json.url) {
+      const msg = json.error || "Unable to start Google Calendar connection.";
+      setDataError(msg);
+      throw new Error(msg);
+    }
+    if (typeof window !== "undefined") {
+      window.location.assign(json.url);
+    }
+  }, [user]);
+
+  const disconnectGoogleCalendar = useCallback(async () => {
+    if (!user) return;
+    setCalendarSyncing(true);
+    setDataError(null);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch("/api/gcal/disconnect", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || "Failed disconnecting Google Calendar.");
+      }
+      setCalendarEvents([]);
+      setGoogleCalendarStatus(createDefaultGoogleCalendarStatus());
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Failed disconnecting Google Calendar.";
+      setDataError(msg);
+      throw new Error(msg);
+    } finally {
+      setCalendarSyncing(false);
+    }
+  }, [user]);
+
+  // Keep Google Calendar synced on app open, tab focus, and 5-min fallback interval
+  useEffect(() => {
+    if (!user || !isOnline || !googleCalendarStatus.connected) return;
+
+    const maybeSync = () => {
+      const lastMs = googleCalendarStatus.lastSyncedAt
+        ? Date.parse(googleCalendarStatus.lastSyncedAt)
+        : 0;
+      if (!lastMs || Date.now() - lastMs > 2 * 60 * 1000) {
+        void syncGoogleCalendar(true);
+      }
+    };
+
+    maybeSync();
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        maybeSync();
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void syncGoogleCalendar(true);
+      }
+    }, 5 * 60 * 1000);
+
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.clearInterval(interval);
+    };
+  }, [
+    user,
+    isOnline,
+    googleCalendarStatus.connected,
+    googleCalendarStatus.lastSyncedAt,
+    syncGoogleCalendar,
+  ]);
+
   const importBackupJson = async (rawJson: string) => {
     if (!user) {
       throw new Error("Must be signed in to import backup.");
@@ -2051,6 +2247,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         expenseRecurrences,
         expenseSettings,
         achievements,
+        calendarEvents,
+        googleCalendarStatus,
+        calendarSyncing,
         goals,
         signInWithGoogle,
         signOut,
@@ -2083,6 +2282,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         addAchievement,
         updateAchievement,
         deleteAchievement,
+        connectGoogleCalendar,
+        syncGoogleCalendar,
+        disconnectGoogleCalendar,
         addGoal,
         updateGoal,
         toggleGoalMilestone,

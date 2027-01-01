@@ -140,6 +140,44 @@ function AppShell() {
     initPwaInstallListener();
   }, []);
 
+  // Support deep links back from OAuth redirects (e.g. /?tab=settings&gcal=connected)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get("tab");
+    if (
+      tabParam === "today" ||
+      tabParam === "dashboard" ||
+      tabParam === "habits" ||
+      tabParam === "tasks" ||
+      tabParam === "projects" ||
+      tabParam === "expenses" ||
+      tabParam === "diary" ||
+      tabParam === "vault" ||
+      tabParam === "goals" ||
+      tabParam === "settings"
+    ) {
+      setActiveTab(tabParam);
+    }
+    if (params.has("gcal")) {
+      try {
+        window.sessionStorage.setItem(
+          "alan_gcal_oauth_result",
+          JSON.stringify({
+            gcal: params.get("gcal"),
+            msg: params.get("gcalMessage") || "",
+          })
+        );
+      } catch {
+        // Ignore storage error
+      }
+    }
+    if (tabParam || params.has("gcal")) {
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history.replaceState({}, "", cleanUrl);
+    }
+  }, []);
+
   const {
     profile,
     dataLoading,

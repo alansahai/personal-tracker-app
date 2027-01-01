@@ -9,13 +9,20 @@ import {
   toLocalDateKey,
 } from "@/lib/dates";
 import {
+  formatCalendarEventTimeRange,
+  getCalendarEventsForDate,
+} from "@/lib/calendar-events";
+import {
   AlarmClock,
   AlertTriangle,
   Bell,
+  Cake,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
 } from "lucide-react";
 
 export function NotificationBar({
@@ -23,7 +30,8 @@ export function NotificationBar({
 }: {
   onGoToTasks?: () => void;
 }) {
-  const { tasks, projects, toggleTaskComplete, snoozeTask } = useTracker();
+  const { tasks, projects, calendarEvents, toggleTaskComplete, snoozeTask } =
+    useTracker();
   const [expanded, setExpanded] = useState(false);
   const todayKey = toLocalDateKey(new Date());
 
@@ -34,7 +42,11 @@ export function NotificationBar({
     .map((t) => ({ task: t, status: getDeadlineStatus(t.deadline, todayKey) }))
     .sort((a, b) => a.status.daysDiff - b.status.daysDiff);
 
-  if (urgentTasks.length === 0) return null;
+  const todayCalendarEvents = getCalendarEventsForDate(calendarEvents, todayKey);
+  const todayBirthdays = todayCalendarEvents.filter((e) => e.isBirthday);
+  const todayOtherEvents = todayCalendarEvents.filter((e) => !e.isBirthday);
+
+  if (urgentTasks.length === 0 && todayCalendarEvents.length === 0) return null;
 
   const overdueCount = urgentTasks.filter(
     (u) => u.status.urgency === "overdue"
@@ -48,13 +60,16 @@ export function NotificationBar({
   ).length;
 
   const hasOverdue = overdueCount > 0;
+  const hasUrgentTasks = urgentTasks.length > 0;
 
   return (
     <div
       className={`border-b ${
         hasOverdue
           ? "border-rose-500/30 bg-rose-500/10"
-          : "border-amber-500/30 bg-amber-500/10"
+          : hasUrgentTasks
+          ? "border-amber-500/30 bg-amber-500/10"
+          : "border-sky-500/30 bg-sky-500/10"
       }`}
     >
       <div className="mx-auto max-w-6xl px-4 py-2.5">
@@ -62,6 +77,10 @@ export function NotificationBar({
           <div className="flex items-center gap-2.5 text-xs sm:text-sm">
             {hasOverdue ? (
               <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--tone-rose)]" />
+            ) : !hasUrgentTasks && todayBirthdays.length > 0 ? (
+              <Cake className="h-4 w-4 shrink-0 text-[var(--tone-amber)]" />
+            ) : !hasUrgentTasks ? (
+              <Calendar className="h-4 w-4 shrink-0 text-[var(--tone-sky)]" />
             ) : (
               <Bell className="h-4 w-4 shrink-0 text-[var(--tone-amber)]" />
             )}
@@ -69,18 +88,34 @@ export function NotificationBar({
               {overdueCount > 0 && (
                 <span className="text-[var(--tone-rose)]">
                   {overdueCount} overdue
-                  {todayCount + soonCount > 0 ? " · " : ""}
+                  {todayCount + soonCount + todayCalendarEvents.length > 0
+                    ? " · "
+                    : ""}
                 </span>
               )}
               {todayCount > 0 && (
                 <span className="text-[var(--tone-amber)]">
                   {todayCount} due today
-                  {soonCount > 0 ? " · " : ""}
+                  {soonCount + todayCalendarEvents.length > 0 ? " · " : ""}
                 </span>
               )}
               {soonCount > 0 && (
                 <span className="text-[var(--text-primary)]">
                   {soonCount} due within 48h
+                  {todayCalendarEvents.length > 0 ? " · " : ""}
+                </span>
+              )}
+              {todayBirthdays.length > 0 && (
+                <span className="text-[var(--tone-amber)]">
+                  {todayBirthdays.length} birthday
+                  {todayBirthdays.length > 1 ? "s" : ""} today
+                  {todayOtherEvents.length > 0 ? " · " : ""}
+                </span>
+              )}
+              {todayOtherEvents.length > 0 && (
+                <span className="text-[var(--tone-sky)]">
+                  {todayOtherEvents.length} calendar event
+                  {todayOtherEvents.length > 1 ? "s" : ""} today
                 </span>
               )}
             </span>
@@ -114,6 +149,35 @@ export function NotificationBar({
 
         {expanded && (
           <ul className="mt-2.5 space-y-1.5 border-t border-[var(--border-default)]/60 pt-2.5">
+            {todayCalendarEvents.map((ev) => (
+              <li
+                key={ev.id}
+                className="flex flex-col gap-2 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  {ev.isBirthday ? (
+                    <Cake className="h-3.5 w-3.5 shrink-0 text-[var(--tone-amber)]" />
+                  ) : (
+                    <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--tone-sky)]" />
+                  )}
+                  <span className="truncate font-medium">{ev.title}</span>
+                  <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                    {formatCalendarEventTimeRange(ev)}
+                  </span>
+                </div>
+                {ev.htmlLink && (
+                  <a
+                    href={ev.htmlLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--tone-sky)] hover:underline"
+                  >
+                    Open
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </li>
+            ))}
             {urgentTasks.map(({ task, status }) => (
               <li
                 key={task.id}

@@ -14,6 +14,10 @@ import {
   formatScheduleLabel,
   isHabitDueOnDate,
 } from "@/lib/scoring";
+import {
+  formatCalendarEventTimeRange,
+  getCalendarEventsForDate,
+} from "@/lib/calendar-events";
 import { AppTabId, Habit, MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
 import { DailyJournalEditor } from "./DailyJournalEditor";
@@ -21,12 +25,16 @@ import { startFocusSession } from "./FocusTimerBanner";
 import {
   AlarmClock,
   ArrowRight,
+  Cake,
+  Calendar,
   CalendarClock,
   Check,
   CheckCircle2,
+  ExternalLink,
   Flame,
   MoonStar,
   Plus,
+  RefreshCw,
   Sparkles,
   SunMedium,
   Timer,
@@ -45,6 +53,10 @@ export function TodayView({
     toggleRestDay,
     tasks,
     projects,
+    calendarEvents,
+    googleCalendarStatus,
+    calendarSyncing,
+    syncGoogleCalendar,
     setHabitLogValue,
     incrementHabitLogValue,
     toggleTaskComplete,
@@ -57,6 +69,10 @@ export function TodayView({
   );
 
   const todayKey = toLocalDateKey(new Date());
+  const todayCalendarEvents = useMemo(
+    () => getCalendarEventsForDate(calendarEvents, todayKey),
+    [calendarEvents, todayKey]
+  );
   const todayEntries = useMemo(
     () => logsByDate[todayKey] || {},
     [logsByDate, todayKey]
@@ -452,6 +468,87 @@ export function TodayView({
           </div>
         )}
       </section>
+
+      {(googleCalendarStatus.connected || todayCalendarEvents.length > 0) && (
+        <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
+              <h2 className="text-sm font-semibold">
+                Today&apos;s Calendar &amp; Birthdays ({todayCalendarEvents.length})
+              </h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={calendarSyncing}
+                onClick={() => syncGoogleCalendar(false).catch(() => {})}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${calendarSyncing ? "animate-spin" : ""}`}
+                />
+                {calendarSyncing ? "Syncing..." : "Sync"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("tasks")}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tone-sky)] hover:underline"
+              >
+                Upcoming
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {todayCalendarEvents.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-[var(--border-default)] px-4 py-4 text-center text-xs text-[var(--text-secondary)]">
+              No Google Calendar events or birthdays scheduled for today.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {todayCalendarEvents.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {ev.isBirthday ? (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[var(--tone-amber)]">
+                        <Cake className="h-4 w-4" />
+                      </span>
+                    ) : (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-[var(--tone-sky)]">
+                        <Calendar className="h-4 w-4" />
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[var(--text-primary)]">
+                        {ev.title}
+                      </p>
+                      <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                        {formatCalendarEventTimeRange(ev)} · {ev.calendarName}
+                        {ev.location ? ` · ${ev.location}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  {ev.htmlLink && (
+                    <a
+                      href={ev.htmlLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center justify-end gap-1 text-[11px] font-medium text-[var(--tone-sky)] hover:underline"
+                    >
+                      Open Event
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <DailyJournalEditor dateKey={todayKey} compact />
 

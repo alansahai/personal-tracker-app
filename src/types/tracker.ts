@@ -292,3 +292,37 @@ export interface Achievement {
   createdAt: string;
   updatedAt: string;
 }
+
+export type CalendarEventStatus = "confirmed" | "tentative";
+
+export interface CalendarEvent {
+  id: string;
+  schemaVersion: number;
+  googleEventId: string;
+  calendarId: string;
+  calendarName: string;
+  title: string;
+  description: string;
+  location: string;
+  allDay: boolean;
+  startDate: string; // YYYY-MM-DD inclusive
+  endDate: string; // YYYY-MM-DD inclusive
+  startDateTime: string | null;
+  endDateTime: string | null;
+  isBirthday: boolean;
+  status: CalendarEventStatus;
+  htmlLink: string | null;
+  updatedAt: string;
+}
+
+export interface GoogleCalendarStatus {
+  schemaVersion: number;
+  connected: boolean;
+  email: string | null;
+  lastSyncedAt: string | null;
+  lastSyncError: string | null;
+  watchExpiresAt: string | null;
+  calendarCount: number;
+  webhookActive: boolean;
+  updatedAt: string;
+}

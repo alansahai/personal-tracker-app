@@ -3,6 +3,8 @@ import {
   Achievement,
   AchievementType,
   CURRENT_SCHEMA_VERSION,
+  CalendarEvent,
+  CalendarEventStatus,
   DayNote,
   Expense,
   ExpenseCategory,
@@ -13,6 +15,7 @@ import {
   Goal,
   GoalMilestone,
   GoalPeriod,
+  GoogleCalendarStatus,
   Habit,
   HabitLog,
   HabitSchedule,
@@ -208,6 +211,7 @@ export const backupFileSchema = z.object({
   expenseRecurrences: z.array(z.record(z.string(), z.unknown())).optional(),
   expenseSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   achievements: z.array(z.record(z.string(), z.unknown())).optional(),
+  calendarEvents: z.array(z.record(z.string(), z.unknown())).optional(),
   restDays: z.array(z.record(z.string(), z.unknown())).optional(),
   yearSummaries: z.array(z.record(z.string(), z.unknown())).optional(),
   goals: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -1087,5 +1091,171 @@ export function normalizeAchievement(
     links: normalizeExternalLinks(raw.links, 10),
     createdAt,
     updatedAt,
+  };
+}
+
+export const calendarEventStatusSchema = z.enum(["confirmed", "tentative"]);
+
+export const calendarEventSchema = z
+  .object({
+    id: z.string().min(1).max(160),
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+    googleEventId: z.string().min(1).max(200),
+    calendarId: z.string().min(1).max(200),
+    calendarName: z.string().max(120).default("Google Calendar"),
+    title: z.string().trim().min(1).max(200),
+    description: z.string().max(2000).default(""),
+    location: z.string().max(300).default(""),
+    allDay: z.boolean(),
+    startDate: dateKeySchema,
+    endDate: dateKeySchema,
+    startDateTime: z.string().min(10).max(64).nullable().default(null),
+    endDateTime: z.string().min(10).max(64).nullable().default(null),
+    isBirthday: z.boolean().default(false),
+    status: calendarEventStatusSchema.default("confirmed"),
+    htmlLink: z
+      .string()
+      .max(500)
+      .refine((v) => v.startsWith("https://") || v.startsWith("http://"))
+      .nullable()
+      .default(null),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .strict();
+
+export const googleCalendarStatusSchema = z
+  .object({
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+    connected: z.boolean().default(false),
+    email: z.string().email().max(160).nullable().default(null),
+    lastSyncedAt: z.string().min(10).max(64).nullable().default(null),
+    lastSyncError: z.string().max(300).nullable().default(null),
+    watchExpiresAt: z.string().min(10).max(64).nullable().default(null),
+    calendarCount: z.number().int().min(0).max(100).default(0),
+    webhookActive: z.boolean().default(false),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .strict();
+
+export function normalizeCalendarEvent(
+  id: string,
+  raw: Record<string, unknown>
+): CalendarEvent | null {
+  const title =
+    typeof raw.title === "string" && raw.title.trim()
+      ? raw.title.trim().slice(0, 200)
+      : "";
+  const googleEventId =
+    typeof raw.googleEventId === "string" && raw.googleEventId.trim()
+      ? raw.googleEventId.trim().slice(0, 200)
+      : "";
+  const calendarId =
+    typeof raw.calendarId === "string" && raw.calendarId.trim()
+      ? raw.calendarId.trim().slice(0, 200)
+      : "";
+  const startDate =
+    typeof raw.startDate === "string" && isValidDateKey(raw.startDate)
+      ? raw.startDate
+      : "";
+  if (!title || !googleEventId || !calendarId || !startDate) return null;
+
+  const endDate =
+    typeof raw.endDate === "string" &&
+    isValidDateKey(raw.endDate) &&
+    raw.endDate >= startDate
+      ? raw.endDate
+      : startDate;
+  const htmlLinkRaw = typeof raw.htmlLink === "string" ? raw.htmlLink.trim() : "";
+  const htmlLink =
+    htmlLinkRaw.startsWith("https://") || htmlLinkRaw.startsWith("http://")
+      ? htmlLinkRaw.slice(0, 500)
+      : null;
+  const statusParsed = calendarEventStatusSchema.safeParse(raw.status);
+  const status: CalendarEventStatus = statusParsed.success
+    ? statusParsed.data
+    : "confirmed";
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    googleEventId,
+    calendarId,
+    calendarName:
+      typeof raw.calendarName === "string" && raw.calendarName.trim()
+        ? raw.calendarName.trim().slice(0, 120)
+        : "Google Calendar",
+    title,
+    description:
+      typeof raw.description === "string" ? raw.description.slice(0, 2000) : "",
+    location:
+      typeof raw.location === "string" ? raw.location.slice(0, 300) : "",
+    allDay: Boolean(raw.allDay),
+    startDate,
+    endDate,
+    startDateTime:
+      typeof raw.startDateTime === "string" && raw.startDateTime.length >= 10
+        ? raw.startDateTime.slice(0, 64)
+        : null,
+    endDateTime:
+      typeof raw.endDateTime === "string" && raw.endDateTime.length >= 10
+        ? raw.endDateTime.slice(0, 64)
+        : null,
+    isBirthday: Boolean(raw.isBirthday),
+    status,
+    htmlLink,
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt.slice(0, 64)
+        : new Date().toISOString(),
+  };
+}
+
+export function normalizeGoogleCalendarStatus(
+  raw: Record<string, unknown> | undefined
+): GoogleCalendarStatus {
+  const nowIso = new Date().toISOString();
+  if (!raw) {
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      connected: false,
+      email: null,
+      lastSyncedAt: null,
+      lastSyncError: null,
+      watchExpiresAt: null,
+      calendarCount: 0,
+      webhookActive: false,
+      updatedAt: nowIso,
+    };
+  }
+  return {
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    connected: Boolean(raw.connected),
+    email:
+      typeof raw.email === "string" && raw.email.includes("@")
+        ? raw.email.slice(0, 160)
+        : null,
+    lastSyncedAt:
+      typeof raw.lastSyncedAt === "string" && raw.lastSyncedAt.length >= 10
+        ? raw.lastSyncedAt.slice(0, 64)
+        : null,
+    lastSyncError:
+      typeof raw.lastSyncError === "string" && raw.lastSyncError.trim()
+        ? raw.lastSyncError.trim().slice(0, 300)
+        : null,
+    watchExpiresAt:
+      typeof raw.watchExpiresAt === "string" && raw.watchExpiresAt.length >= 10
+        ? raw.watchExpiresAt.slice(0, 64)
+        : null,
+    calendarCount:
+      typeof raw.calendarCount === "number" && Number.isFinite(raw.calendarCount)
+        ? Math.max(0, Math.trunc(raw.calendarCount))
+        : 0,
+    webhookActive: Boolean(raw.webhookActive),
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt.slice(0, 64)
+        : nowIso,
   };
 }

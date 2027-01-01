@@ -450,6 +450,7 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       restoredExpenseRecurrences: 0,
       restoredExpenseSettings: false,
       restoredAchievements: 0,
+      restoredCalendarEvents: 0,
       restoredRestDays: 0,
       restoredYearSummaries: 0,
       restoredGoals: 0,
@@ -860,5 +861,81 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
     await assertFails(
       getDoc(doc(strangerDb(), "users", OWNER_UID, "achievements", "ach-1"))
     );
+  });
+
+  it("enforces Google Calendar event/meta validation and blocks all client access to private tokens/channels", async () => {
+    const db = ownerDb();
+
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "calendarEvents", "gcal_ev_1"), {
+        schemaVersion: 2,
+        googleEventId: "ev_1",
+        calendarId: "#contacts@group.v.calendar.google.com",
+        calendarName: "Birthdays",
+        title: "Alex's Birthday",
+        description: "",
+        location: "",
+        allDay: true,
+        startDate: "2027-01-15",
+        endDate: "2027-01-15",
+        startDateTime: null,
+        endDateTime: null,
+        isBirthday: true,
+        status: "confirmed",
+        htmlLink: "https://calendar.google.com/event?eid=123",
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // Non-http links rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "calendarEvents", "gcal_bad_url"), {
+        schemaVersion: 2,
+        googleEventId: "ev_2",
+        calendarId: "primary",
+        calendarName: "Primary",
+        title: "Bad Link",
+        description: "",
+        location: "",
+        allDay: true,
+        startDate: "2027-01-15",
+        endDate: "2027-01-15",
+        startDateTime: null,
+        endDateTime: null,
+        isBirthday: false,
+        status: "confirmed",
+        htmlLink: "javascript:alert(1)",
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // calendarMeta writable cleanly only for 'googleCalendar' doc
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "calendarMeta", "googleCalendar"), {
+        schemaVersion: 2,
+        connected: true,
+        email: OWNER_EMAIL,
+        lastSyncedAt: "2027-01-01T10:00:00.000Z",
+        lastSyncError: null,
+        watchExpiresAt: "2027-01-08T10:00:00.000Z",
+        calendarCount: 2,
+        webhookActive: true,
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // Even owner cannot read/write server-only privateIntegrations or serverGcalChannels
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "privateIntegrations", "googleCalendar"), {
+        refreshToken: "secret",
+      })
+    );
+    await assertFails(
+      getDoc(doc(db, "users", OWNER_UID, "privateIntegrations", "googleCalendar"))
+    );
+    await assertFails(
+      setDoc(doc(db, "serverGcalChannels", "ch-1"), { uid: OWNER_UID })
+    );
+    await assertFails(getDoc(doc(db, "serverGcalChannels", "ch-1")));
   });
 });

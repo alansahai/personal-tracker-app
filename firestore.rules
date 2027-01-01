@@ -287,6 +287,58 @@ service cloud.firestore {
         && isIsoString(d.updatedAt);
     }
 
+    function isValidCalendarEvent(d) {
+      return d.googleEventId is string
+        && d.googleEventId.size() >= 1
+        && d.googleEventId.size() <= 200
+        && d.calendarId is string
+        && d.calendarId.size() >= 1
+        && d.calendarId.size() <= 200
+        && d.calendarName is string
+        && d.calendarName.size() <= 120
+        && d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 200
+        && d.description is string
+        && d.description.size() <= 2000
+        && d.location is string
+        && d.location.size() <= 300
+        && d.allDay is bool
+        && isDateKey(d.startDate)
+        && isDateKey(d.endDate)
+        && d.endDate >= d.startDate
+        && (d.startDateTime == null || isIsoString(d.startDateTime))
+        && (d.endDateTime == null || isIsoString(d.endDateTime))
+        && d.isBirthday is bool
+        && d.status in ['confirmed', 'tentative']
+        && (d.htmlLink == null || (d.htmlLink is string && d.htmlLink.size() <= 500 && d.htmlLink.matches('^https?://.*')))
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    function isValidCalendarMeta(d) {
+      return d.connected is bool
+        && (d.email == null || (d.email is string && d.email.size() <= 160))
+        && (d.lastSyncedAt == null || isIsoString(d.lastSyncedAt))
+        && (d.lastSyncError == null || (d.lastSyncError is string && d.lastSyncError.size() <= 300))
+        && (d.watchExpiresAt == null || isIsoString(d.watchExpiresAt))
+        && d.calendarCount is int
+        && d.calendarCount >= 0
+        && d.calendarCount <= 100
+        && d.webhookActive is bool
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    // Server-managed Google Calendar push webhook channels and sync registry (never readable/writable from client SDK)
+    match /serverGcalChannels/{channelId} {
+      allow read, write: if false;
+    }
+
+    match /serverGcalUsers/{userId} {
+      allow read, write: if false;
+    }
+
     // Explicit per-collection rules (no recursive {document=**} allow rule)
     match /users/{userId} {
       allow read: if isOwner(userId);
@@ -354,6 +406,21 @@ service cloud.firestore {
       match /achievements/{achievementId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidAchievement(request.resource.data);
+      }
+
+      match /calendarEvents/{eventId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidCalendarEvent(request.resource.data);
+      }
+
+      match /calendarMeta/{metaId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && metaId == 'googleCalendar' && isValidCalendarMeta(request.resource.data);
+      }
+
+      // Server-only OAuth tokens and private integration state (blocked from all browser clients)
+      match /privateIntegrations/{integrationId} {
+        allow read, write: if false;
       }
 
       match /goals/{goalId} {

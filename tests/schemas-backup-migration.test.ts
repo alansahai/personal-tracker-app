@@ -3,9 +3,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   backupFileSchema,
+  calendarEventSchema,
   habitLogSchema,
   habitSchema,
   normalizeAchievement,
+  normalizeCalendarEvent,
   normalizeDayNote,
   normalizeExpense,
   normalizeExpenseSettings,
@@ -585,5 +587,38 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     expect(ach?.type).toBe("hackathon");
     expect(ach?.tags).toEqual(["web", "nextjs"]);
     expect(ach?.links).toHaveLength(1);
+
+    const calEv = calendarEventSchema.safeParse({
+      id: "gcal_1",
+      schemaVersion: 2,
+      googleEventId: "ev_1",
+      calendarId: "#contacts@group.v.calendar.google.com",
+      calendarName: "Birthdays",
+      title: "Alex's Birthday",
+      description: "",
+      location: "",
+      allDay: true,
+      startDate: "2027-01-15",
+      endDate: "2027-01-15",
+      startDateTime: null,
+      endDateTime: null,
+      isBirthday: true,
+      status: "confirmed",
+      htmlLink: "https://calendar.google.com/event?eid=123",
+      updatedAt: "2027-01-01T10:00:00.000Z",
+    });
+    expect(calEv.success).toBe(true);
+
+    const normCal = normalizeCalendarEvent("gcal_2", {
+      googleEventId: "ev_2",
+      calendarId: "primary",
+      title: "Standup",
+      allDay: false,
+      startDate: "2027-01-10",
+      endDate: "2027-01-10",
+      htmlLink: "javascript:alert(1)",
+    });
+    expect(normCal?.htmlLink).toBeNull();
+    expect(normCal?.status).toBe("confirmed");
   });
 });

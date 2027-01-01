@@ -75,6 +75,7 @@ async function main() {
     expenseRecurrences,
     expenseSettingsDocs,
     achievements,
+    calendarEvents,
     restDays,
     yearSummaries,
     goals,
@@ -90,6 +91,7 @@ async function main() {
     listAllDocs(firestoreBase, `users/${uid}/expenseRecurrences`, token),
     listAllDocs(firestoreBase, `users/${uid}/expenseSettings`, token),
     listAllDocs(firestoreBase, `users/${uid}/achievements`, token),
+    listAllDocs(firestoreBase, `users/${uid}/calendarEvents`, token),
     listAllDocs(firestoreBase, `users/${uid}/restDays`, token),
     listAllDocs(firestoreBase, `users/${uid}/yearSummaries`, token),
     listAllDocs(firestoreBase, `users/${uid}/goals`, token),
@@ -115,6 +117,7 @@ async function main() {
     expenseRecurrences,
     expenseSettings,
     achievements,
+    calendarEvents,
     restDays,
     yearSummaries,
     goals,
@@ -130,7 +133,7 @@ async function main() {
 
   console.log(`Backup saved: ${outPath}`);
   console.log(
-    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, projects: ${projects.length}, expenses: ${expenses.length}, expenseRecurrences: ${expenseRecurrences.length}, achievements: ${achievements.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
+    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, projects: ${projects.length}, expenses: ${expenses.length}, expenseRecurrences: ${expenseRecurrences.length}, achievements: ${achievements.length}, calendarEvents: ${calendarEvents.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
   );
 }
 

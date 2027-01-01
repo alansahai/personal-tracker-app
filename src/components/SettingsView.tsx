@@ -15,10 +15,12 @@ import { PwaInstallButton } from "./PwaInstallButton";
 import { PageBanner } from "./PageBanner";
 import { ColorMode, HeatmapThemeId } from "@/types/tracker";
 import {
+  Calendar,
   Check,
   Database,
   Download,
   FileSpreadsheet,
+  Link2Off,
   LogOut,
   Monitor,
   Moon,
@@ -40,6 +42,12 @@ export function SettingsView() {
     tasks,
     expenses,
     expenseSettings,
+    calendarEvents,
+    googleCalendarStatus,
+    calendarSyncing,
+    connectGoogleCalendar,
+    syncGoogleCalendar,
+    disconnectGoogleCalendar,
     selectedYear,
     availableYears,
     setSelectedYear,
@@ -51,6 +59,10 @@ export function SettingsView() {
     applyMigration,
     importBackupJson,
   } = useTracker();
+
+  const [gcalBanner, setGcalBanner] = useState<string | null>(null);
+  const [gcalError, setGcalError] = useState<string | null>(null);
+  const [connectingGcal, setConnectingGcal] = useState(false);
 
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [handle, setHandle] = useState(profile.handle);
@@ -90,6 +102,28 @@ export function SettingsView() {
     selectedYear,
   ]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem("alan_gcal_oauth_result");
+      if (!raw) return;
+      window.sessionStorage.removeItem("alan_gcal_oauth_result");
+      const parsed = JSON.parse(raw) as { gcal?: string; msg?: string };
+      if (parsed.gcal === "connected") {
+        setGcalBanner(
+          "Google Calendar connected! Events and Birthdays are syncing in real time."
+        );
+        setGcalError(null);
+      } else if (parsed.gcal === "denied") {
+        setGcalError("Google Calendar consent was cancelled.");
+      } else if (parsed.gcal) {
+        setGcalError(parsed.msg || "Could not connect Google Calendar.");
+      }
+    } catch {
+      // Ignore invalid session storage payload
+    }
+  }, []);
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -128,7 +162,7 @@ export function SettingsView() {
         "application/json"
       );
       setExportSummary(
-        `Exported ${payload.habits.length} habit(s), ${payload.habitLogs.length} v2 log(s), ${payload.logs.length} legacy day(s), ${payload.tasks.length} task(s), ${payload.projects.length} project(s), ${payload.expenses.length} expense(s), ${payload.achievements.length} achievement(s), ${payload.goals.length} goal(s), and ${payload.dayNotes.length} journal note(s).`
+        `Exported ${payload.habits.length} habit(s), ${payload.habitLogs.length} v2 log(s), ${payload.logs.length} legacy day(s), ${payload.tasks.length} task(s), ${payload.projects.length} project(s), ${payload.expenses.length} expense(s), ${payload.achievements.length} achievement(s), ${payload.calendarEvents.length} calendar event(s), ${payload.goals.length} goal(s), and ${payload.dayNotes.length} journal note(s).`
       );
     } catch (err) {
       setExportError(
@@ -177,7 +211,7 @@ export function SettingsView() {
       const raw = await file.text();
       const res = await importBackupJson(raw);
       setImportStatus(
-        `Restored ${res.restoredHabits} habit(s), ${res.restoredHabitLogs} habit log(s), ${res.restoredTasks} task(s), ${res.restoredProjects} project(s), ${res.restoredExpenses} expense(s), ${res.restoredAchievements} achievement(s), ${res.restoredGoals} goal(s), and ${res.restoredDayNotes} journal note(s).`
+        `Restored ${res.restoredHabits} habit(s), ${res.restoredHabitLogs} habit log(s), ${res.restoredTasks} task(s), ${res.restoredProjects} project(s), ${res.restoredExpenses} expense(s), ${res.restoredAchievements} achievement(s), ${res.restoredCalendarEvents} calendar event(s), ${res.restoredGoals} goal(s), and ${res.restoredDayNotes} journal note(s).`
       );
     } catch (err) {
       setImportError(
@@ -459,6 +493,196 @@ export function SettingsView() {
             </button>
           ))}
         </div>
+      </section>
+
+      {/* Google Calendar Real-Time Sync */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
+              Google Calendar Live Sync (Events &amp; Birthdays)
+            </h2>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Streams your primary, secondary, and Contacts Birthdays calendars
+              into Today, Planner, Diary, and Notification alerts via push
+              webhooks + periodic refresh.
+            </p>
+          </div>
+          <span
+            className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+              googleCalendarStatus.connected
+                ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--tone-green)]"
+                : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
+            }`}
+          >
+            {googleCalendarStatus.connected
+              ? googleCalendarStatus.webhookActive
+                ? "Live Push Active"
+                : "Connected"
+              : "Not Connected"}
+          </span>
+        </div>
+
+        {googleCalendarStatus.connected && (
+          <div className="grid grid-cols-1 gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs sm:grid-cols-3">
+            <div>
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Synced Calendars
+              </span>
+              <p className="font-mono-num font-semibold">
+                {googleCalendarStatus.calendarCount} ({calendarEvents.length}{" "}
+                events)
+              </p>
+            </div>
+            <div>
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Last Synced
+              </span>
+              <p className="font-mono-num font-semibold">
+                {googleCalendarStatus.lastSyncedAt
+                  ? new Date(googleCalendarStatus.lastSyncedAt).toLocaleString()
+                  : "Pending"}
+              </p>
+            </div>
+            <div>
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Webhook Push
+              </span>
+              <p className="font-mono-num font-semibold">
+                {googleCalendarStatus.webhookActive &&
+                googleCalendarStatus.watchExpiresAt
+                  ? `Active til ${googleCalendarStatus.watchExpiresAt.slice(0, 10)}`
+                  : "Auto-sync on open / focus"}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={connectingGcal || calendarSyncing || !user}
+            onClick={async () => {
+              setConnectingGcal(true);
+              setGcalError(null);
+              setGcalBanner(null);
+              try {
+                await connectGoogleCalendar();
+              } catch (err) {
+                setGcalError(
+                  err instanceof Error
+                    ? err.message
+                    : "Unable to start Google Calendar connection."
+                );
+                setConnectingGcal(false);
+              }
+            }}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            {connectingGcal
+              ? "Redirecting..."
+              : googleCalendarStatus.connected
+              ? "Reconnect Google Calendar"
+              : "Connect Google Calendar"}
+          </button>
+
+          {googleCalendarStatus.connected && (
+            <>
+              <button
+                type="button"
+                disabled={calendarSyncing}
+                onClick={async () => {
+                  setGcalError(null);
+                  setGcalBanner(null);
+                  try {
+                    await syncGoogleCalendar(false);
+                    setGcalBanner("Calendar events and birthdays synced.");
+                  } catch (err) {
+                    setGcalError(
+                      err instanceof Error ? err.message : "Sync failed."
+                    );
+                  }
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium hover:border-emerald-500/40 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${
+                    calendarSyncing ? "animate-spin" : ""
+                  }`}
+                />
+                {calendarSyncing ? "Syncing..." : "Sync Now"}
+              </button>
+
+              <button
+                type="button"
+                disabled={calendarSyncing}
+                onClick={async () => {
+                  setGcalError(null);
+                  setGcalBanner(null);
+                  try {
+                    await disconnectGoogleCalendar();
+                    setGcalBanner(
+                      "Disconnected Google Calendar and cleared synced events."
+                    );
+                  } catch (err) {
+                    setGcalError(
+                      err instanceof Error
+                        ? err.message
+                        : "Failed disconnecting."
+                    );
+                  }
+                }}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-medium text-[var(--tone-rose)] hover:bg-rose-500/20 disabled:opacity-50"
+              >
+                <Link2Off className="h-3.5 w-3.5" />
+                Disconnect
+              </button>
+            </>
+          )}
+        </div>
+
+        {gcalBanner && (
+          <p className="text-xs text-[var(--tone-green)]">{gcalBanner}</p>
+        )}
+        {(gcalError || googleCalendarStatus.lastSyncError) && (
+          <p className="text-xs text-[var(--tone-rose)]">
+            {gcalError || googleCalendarStatus.lastSyncError}
+          </p>
+        )}
+
+        <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)]">
+          <summary className="cursor-pointer font-medium text-[var(--text-primary)]">
+            Server Setup Checklist (Google Cloud + Vercel Env Vars)
+          </summary>
+          <ul className="mt-2 list-disc space-y-1 pl-4">
+            <li>
+              Enable <strong>Google Calendar API</strong> in Google Cloud
+              Console for project <code>alan-personal-tracker</code>.
+            </li>
+            <li>
+              Add Authorized Redirect URI{" "}
+              <code>
+                https://alan-personal-tracker-app.vercel.app/api/gcal/callback
+              </code>{" "}
+              (and <code>http://localhost:3000/api/gcal/callback</code> for
+              local dev).
+            </li>
+            <li>
+              Set OAuth Consent Screen publishing status to{" "}
+              <strong>Production</strong> so your refresh token never expires
+              after 7 days (click Advanced -&gt; Continue on first personal
+              consent).
+            </li>
+            <li>
+              Configure Vercel env vars: <code>GOOGLE_OAUTH_CLIENT_ID</code>,{" "}
+              <code>GOOGLE_OAUTH_CLIENT_SECRET</code>,{" "}
+              <code>FIREBASE_SERVICE_ACCOUNT_JSON</code>, and optional{" "}
+              <code>CRON_SECRET</code>.
+            </li>
+          </ul>
+        </details>
       </section>
 
       {/* Data Backup, CSV Export & Validated Import */}
