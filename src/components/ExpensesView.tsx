@@ -135,6 +135,7 @@ export function ExpensesView() {
 
   // Recurring modal
   const [recurringOpen, setRecurringOpen] = useState(false);
+  const [editingRecId, setEditingRecId] = useState<string | null>(null);
   const [recAmount, setRecAmount] = useState("");
   const [recCategoryId, setRecCategoryId] = useState(
     () => expenseSettings.categories[0]?.id || "bills"
@@ -376,7 +377,30 @@ export function ExpensesView() {
     }
   };
 
-  const handleCreateRecurrence = async (e: React.FormEvent) => {
+  const resetRecurrenceForm = () => {
+    setEditingRecId(null);
+    setRecAmount("");
+    setRecCategoryId(expenseSettings.categories[0]?.id || "bills");
+    setRecPayment("upi");
+    setRecFrequency("monthly");
+    setRecStartDate(todayKey);
+    setRecNote("");
+    setRecError(null);
+  };
+
+  const startEditRecurrence = (rec: (typeof expenseRecurrences)[number]) => {
+    setEditingRecId(rec.id);
+    setRecAmount(paiseToRupeesInput(rec.amountPaise));
+    setRecCategoryId(rec.categoryId);
+    setRecPayment(rec.paymentMethod);
+    setRecFrequency(rec.frequency);
+    setRecStartDate(rec.startDate);
+    setRecNote(rec.note);
+    setRecError(null);
+    setSyncMessage(null);
+  };
+
+  const handleSaveRecurrence = async (e: React.FormEvent) => {
     e.preventDefault();
     const paise = rupeesInputToPaise(recAmount);
     if (paise === null) {
@@ -386,17 +410,31 @@ export function ExpensesView() {
     setSavingRec(true);
     setRecError(null);
     try {
-      await addExpenseRecurrence({
-        amountPaise: paise,
-        categoryId: recCategoryId,
-        paymentMethod: recPayment,
-        note: recNote.trim(),
-        frequency: recFrequency,
-        startDate: recStartDate || todayKey,
-        active: true,
-      });
-      setRecAmount("");
-      setRecNote("");
+      if (editingRecId) {
+        await updateExpenseRecurrence(editingRecId, {
+          amountPaise: paise,
+          categoryId: recCategoryId,
+          paymentMethod: recPayment,
+          note: recNote.trim(),
+          frequency: recFrequency,
+          startDate: recStartDate || todayKey,
+        });
+        resetRecurrenceForm();
+        setSyncMessage("Updated recurring rule.");
+      } else {
+        await addExpenseRecurrence({
+          amountPaise: paise,
+          categoryId: recCategoryId,
+          paymentMethod: recPayment,
+          note: recNote.trim(),
+          frequency: recFrequency,
+          startDate: recStartDate || todayKey,
+          active: true,
+        });
+        setRecAmount("");
+        setRecNote("");
+        setSyncMessage("Saved recurring rule.");
+      }
     } catch {
       // Banner shows failure
     } finally {
@@ -423,6 +461,7 @@ export function ExpensesView() {
             <button
               type="button"
               onClick={() => {
+                resetRecurrenceForm();
                 setSyncMessage(null);
                 setRecurringOpen(true);
               }}
@@ -1164,7 +1203,10 @@ export function ExpensesView() {
       {/* Recurring Expenses Modal */}
       <ModalDialog
         open={recurringOpen}
-        onClose={() => setRecurringOpen(false)}
+        onClose={() => {
+          setRecurringOpen(false);
+          resetRecurrenceForm();
+        }}
         title="Recurring Expenses (Duplicate-Safe)"
         maxWidthClass="max-w-xl"
       >
@@ -1193,12 +1235,29 @@ export function ExpensesView() {
           )}
 
           <form
-            onSubmit={handleCreateRecurrence}
-            className="space-y-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3"
+            onSubmit={handleSaveRecurrence}
+            className={`space-y-3 rounded-xl border p-3 ${
+              editingRecId
+                ? "border-emerald-500/50 bg-[var(--bg-canvas)]"
+                : "border-[var(--border-default)] bg-[var(--bg-canvas)]"
+            }`}
           >
-            <span className="block text-xs font-semibold">
-              Add Recurring Expense Rule
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-xs font-semibold">
+                {editingRecId
+                  ? "Edit Recurring Expense Rule"
+                  : "Add Recurring Expense Rule"}
+              </span>
+              {editingRecId && (
+                <button
+                  type="button"
+                  onClick={resetRecurrenceForm}
+                  className="text-[11px] font-medium text-[var(--text-secondary)] underline hover:text-[var(--text-primary)]"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <input
                 type="text"
@@ -1266,13 +1325,26 @@ export function ExpensesView() {
             {recError && (
               <p className="text-xs text-[var(--tone-rose)]">{recError}</p>
             )}
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              {editingRecId && (
+                <button
+                  type="button"
+                  onClick={resetRecurrenceForm}
+                  className="rounded-xl border border-[var(--border-default)] px-3.5 py-1.5 text-xs font-medium"
+                >
+                  Cancel
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={savingRec}
                 className="rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
               >
-                {savingRec ? "Adding..." : "Save Rule"}
+                {savingRec
+                  ? "Saving..."
+                  : editingRecId
+                  ? "Update Rule"
+                  : "Save Rule"}
               </button>
             </div>
           </form>
@@ -1283,56 +1355,87 @@ export function ExpensesView() {
             </p>
           ) : (
             <div className="space-y-2">
-              {expenseRecurrences.map((rec) => (
-                <div
-                  key={rec.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold">
-                      <span className="font-mono-num">
-                        {formatInrFromPaise(rec.amountPaise)}
-                      </span>{" "}
-                      · {categoryNameMap.get(rec.categoryId) || rec.categoryId}{" "}
-                      ({rec.frequency})
-                    </p>
-                    <p className="truncate text-[11px] text-[var(--text-secondary)]">
-                      {rec.note || "Recurring spend"} · Starts {rec.startDate}
-                      {rec.lastGeneratedDate
-                        ? ` · Synced through ${rec.lastGeneratedDate}`
-                        : ""}
-                    </p>
+              {expenseRecurrences.map((rec) => {
+                const isEditingThis = editingRecId === rec.id;
+                return (
+                  <div
+                    key={rec.id}
+                    className={`flex flex-col gap-2 rounded-xl border px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                      isEditingThis
+                        ? "border-emerald-500/60 bg-emerald-500/5"
+                        : "border-[var(--border-default)] bg-[var(--bg-canvas)]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+                        <span className="font-mono-num">
+                          {formatInrFromPaise(rec.amountPaise)}
+                        </span>
+                        <span>
+                          · {categoryNameMap.get(rec.categoryId) || rec.categoryId}{" "}
+                          ({rec.frequency})
+                        </span>
+                        <span className="rounded border border-[var(--border-default)] px-1 py-0.5 text-[10px] font-semibold uppercase text-[var(--tone-sky)]">
+                          {rec.paymentMethod}
+                        </span>
+                        {!rec.active && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
+                            Paused
+                          </span>
+                        )}
+                      </p>
+                      <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                        {rec.note || "Recurring spend"} · Starts {rec.startDate}
+                        {rec.lastGeneratedDate
+                          ? ` · Synced through ${rec.lastGeneratedDate}`
+                          : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => startEditRecurrence(rec)}
+                        aria-label="Edit recurring rule"
+                        title="Edit recurring rule"
+                        className="rounded-lg border border-[var(--border-default)] p-1.5 text-[var(--text-secondary)] hover:border-emerald-500/40 hover:text-[var(--text-primary)]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateExpenseRecurrence(rec.id, {
+                            active: !rec.active,
+                          }).catch(() => {})
+                        }
+                        aria-label={rec.active ? "Pause rule" : "Resume rule"}
+                        title={rec.active ? "Pause rule" : "Resume rule"}
+                        className="rounded-lg border border-[var(--border-default)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        {rec.active ? (
+                          <Pause className="h-3.5 w-3.5" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5 text-[var(--tone-green)]" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingRecId === rec.id) {
+                            resetRecurrenceForm();
+                          }
+                          deleteExpenseRecurrence(rec.id).catch(() => {});
+                        }}
+                        aria-label="Delete recurring rule"
+                        title="Delete recurring rule"
+                        className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--tone-rose)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateExpenseRecurrence(rec.id, {
-                          active: !rec.active,
-                        }).catch(() => {})
-                      }
-                      aria-label={rec.active ? "Pause rule" : "Resume rule"}
-                      className="rounded-lg border border-[var(--border-default)] p-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    >
-                      {rec.active ? (
-                        <Pause className="h-3.5 w-3.5" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5 text-[var(--tone-green)]" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        deleteExpenseRecurrence(rec.id).catch(() => {})
-                      }
-                      aria-label="Delete recurring rule"
-                      className="rounded-lg p-1.5 text-[var(--text-secondary)] hover:text-[var(--tone-rose)]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

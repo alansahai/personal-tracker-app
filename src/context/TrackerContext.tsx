@@ -1710,13 +1710,37 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     updates: Partial<ExpenseRecurrence>
   ) => {
     if (!user) return;
+    const previous = expenseRecurrences.find((r) => r.id === id);
+    const cleanUpdates: Partial<ExpenseRecurrence> = {
+      ...updates,
+      ...(updates.amountPaise !== undefined
+        ? { amountPaise: Math.max(1, Math.trunc(updates.amountPaise)) }
+        : {}),
+      ...(updates.note !== undefined ? { note: updates.note.trim() } : {}),
+    };
     await runWrite(() =>
       updateDoc(doc(db, "users", user.uid, "expenseRecurrences", id), {
-        ...updates,
+        ...cleanUpdates,
         schemaVersion: CURRENT_SCHEMA_VERSION,
         updatedAt: new Date().toISOString(),
       })
     );
+    if (previous) {
+      const { id: _ignored, ...prevRest } = previous;
+      void _ignored;
+      pushUndo({
+        label: `Updated recurring "${
+          (cleanUpdates.note ?? previous.note) || previous.categoryId
+        }"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(
+              doc(db, "users", user.uid, "expenseRecurrences", id),
+              prevRest
+            )
+          ),
+      });
+    }
   };
 
   const deleteExpenseRecurrence = async (id: string) => {
