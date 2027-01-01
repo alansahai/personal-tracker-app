@@ -122,6 +122,7 @@ export type AppTabId =
   | "tasks"
   | "projects"
   | "expenses"
+  | "diary"
   | "goals"
   | "settings";
 
@@ -215,9 +216,12 @@ export interface WeeklyReview {
 export type JournalMood = "great" | "good" | "neutral" | "low" | "tough";
 
 export interface DayNote {
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD (one entry per local date)
   mood: JournalMood | null;
+  title?: string;
   note: string;
+  tags?: string[];
+  prompt?: string;
   updatedAt: string;
 }
 

@@ -60,7 +60,7 @@ export function DailyJournalEditor({
     try {
       setMood(null);
       setNote("");
-      await saveDayNote(dateKey, "", null);
+      await saveDayNote(dateKey, "", null, { clearAll: true });
     } finally {
       setSaving(false);
     }
@@ -127,7 +127,7 @@ export function DailyJournalEditor({
         <textarea
           id={`journal-note-${dateKey}`}
           rows={compact ? 2 : 3}
-          maxLength={1000}
+          maxLength={25000}
           value={note}
           onChange={(e) => {
             setNote(e.target.value);
@@ -146,7 +146,7 @@ export function DailyJournalEditor({
               Journal saved
             </span>
           ) : (
-            `${note.length}/1000 chars`
+            `${note.length}/25000 chars`
           )}
         </span>
         <button

@@ -257,7 +257,10 @@ service cloud.firestore {
         && d.date == dateId
         && (d.mood == null || d.mood in ['great', 'good', 'neutral', 'low', 'tough'])
         && d.note is string
-        && d.note.size() <= 1000
+        && d.note.size() <= 25000
+        && (!('title' in d) || (d.title is string && d.title.size() <= 160))
+        && (!('tags' in d) || (d.tags is list && d.tags.size() <= 15))
+        && (!('prompt' in d) || (d.prompt is string && d.prompt.size() <= 300))
         && isIsoString(d.updatedAt);
     }
 

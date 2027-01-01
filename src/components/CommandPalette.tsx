@@ -15,6 +15,7 @@ import { startFocusSession } from "./FocusTimerBanner";
 import {
   ArrowRight,
   Bell,
+  BookOpen,
   CalendarCheck2,
   Check,
   CheckCircle2,
@@ -290,6 +291,18 @@ export function CommandPalette({
         keywords: "expenses money spend budget inr upi charts csv",
         run: () => {
           onNavigate("expenses");
+          onClose();
+        },
+      },
+      {
+        id: "nav-diary",
+        group: "Navigate",
+        label: "Open Diary & On This Day",
+        hint: "Diary",
+        Icon: BookOpen,
+        keywords: "diary journal write reflection mood tags prompts memories",
+        run: () => {
+          onNavigate("diary");
           onClose();
         },
       },

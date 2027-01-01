@@ -11,6 +11,7 @@ import { HabitTrackerView } from "@/components/HabitTrackerView";
 import { TaskPlannerView } from "@/components/TaskPlannerView";
 import { ProjectsView } from "@/components/ProjectsView";
 import { ExpensesView } from "@/components/ExpensesView";
+import { DiaryView } from "@/components/DiaryView";
 import { GoalsView } from "@/components/GoalsView";
 import { SettingsView } from "@/components/SettingsView";
 import { UndoToast } from "@/components/UndoToast";
@@ -21,6 +22,7 @@ import { initPwaInstallListener } from "@/components/PwaInstallButton";
 import { useTracker } from "@/context/TrackerContext";
 import {
   AlertCircle,
+  BookOpen,
   CalendarCheck2,
   ChevronDown,
   Cloud,
@@ -93,6 +95,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     label: "Expenses",
     description: "INR spending log, budgets & CSV",
     Icon: Wallet,
+  },
+  {
+    id: "diary",
+    label: "Diary",
+    description: "Long-form daily diary, tags & On This Day",
+    Icon: BookOpen,
   },
   {
     id: "goals",
@@ -393,6 +401,7 @@ function AppShell() {
             {activeTab === "tasks" && <TaskPlannerView />}
             {activeTab === "projects" && <ProjectsView />}
             {activeTab === "expenses" && <ExpensesView />}
+            {activeTab === "diary" && <DiaryView />}
             {activeTab === "goals" && <GoalsView />}
             {activeTab === "settings" && <SettingsView />}
           </ErrorBoundary>

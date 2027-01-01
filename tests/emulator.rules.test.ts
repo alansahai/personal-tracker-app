@@ -776,4 +776,32 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       })
     );
   });
+
+  it("supports extended long Diary entries in dayNotes while preserving legacy dayNote reads/writes", async () => {
+    const db = ownerDb();
+
+    // Extended Diary document (>1000 chars, title, tags, prompt) succeeds
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "dayNotes", "2027-01-20"), {
+        date: "2027-01-20",
+        mood: "great",
+        title: "Full Diary Launch",
+        note: "Long reflection ".repeat(150),
+        tags: ["build", "reflection"],
+        prompt: "What moved the needle?",
+        updatedAt: "2027-01-20T21:00:00.000Z",
+      })
+    );
+
+    // Oversized title (>160) fails validation
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "dayNotes", "2027-01-21"), {
+        date: "2027-01-21",
+        mood: null,
+        title: "X".repeat(161),
+        note: "ok",
+        updatedAt: "2027-01-21T21:00:00.000Z",
+      })
+    );
+  });
 });

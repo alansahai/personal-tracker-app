@@ -243,7 +243,13 @@ interface TrackerContextValue {
   saveDayNote: (
     dateKey: string,
     note: string,
-    mood: JournalMood | null
+    mood: JournalMood | null,
+    extra?: {
+      title?: string;
+      tags?: string[];
+      prompt?: string;
+      clearAll?: boolean;
+    }
   ) => Promise<void>;
   runMigrationDryRun: () => Promise<MigrationDryRunReport>;
   applyMigration: (
@@ -762,6 +768,24 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubDayNotes = onSnapshot(
+      collection(db, "users", uid, "dayNotes"),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const map: Record<string, DayNote> = {};
+        for (const d of snap.docs) {
+          const parsed = normalizeDayNote(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) map[parsed.date] = parsed;
+        }
+        setDayNotes(map);
+      },
+      handleSnapError
+    );
+
     return () => {
       unsubSync();
       unsubProfile();
@@ -775,6 +799,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubExpenseSettings();
       unsubGoals();
       unsubWeeklyReviews();
+      unsubDayNotes();
     };
   }, [user, ensureInitialSeed]);
 
@@ -810,33 +835,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    const unsubDayNotes = onSnapshot(
-      query(
-        collection(db, "users", uid, "dayNotes"),
-        where("date", ">=", startBound),
-        where("date", "<=", endBound)
-      ),
-      { includeMetadataChanges: true },
-      (snap) => {
-        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
-        const map: Record<string, DayNote> = {};
-        for (const d of snap.docs) {
-          const parsed = normalizeDayNote(
-            d.id,
-            d.data() as Record<string, unknown>
-          );
-          if (parsed) map[parsed.date] = parsed;
-        }
-        setDayNotes(map);
-      },
-      (err) => {
-        setDataError(formatFirestoreError(err));
-      }
-    );
-
     return () => {
       unsubHabitLogs();
-      unsubDayNotes();
     };
   }, [user, selectedYear]);
 
@@ -1752,26 +1752,71 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const saveDayNote = async (
-    dateKey: string,
-    note: string,
-    mood: JournalMood | null
-  ) => {
-    if (!user) return;
-    const cleanNote = note.trim();
-    const ref = doc(db, "users", user.uid, "dayNotes", dateKey);
-    if (!cleanNote && !mood) {
-      await runWrite(() => deleteDoc(ref));
-      return;
-    }
-    const payload: DayNote = {
-      date: dateKey,
-      mood,
-      note: cleanNote,
-      updatedAt: new Date().toISOString(),
-    };
-    await runWrite(() => setDoc(ref, payload));
-  };
+  const saveDayNote = useCallback(
+    async (
+      dateKey: string,
+      note: string,
+      mood: JournalMood | null,
+      extra?: {
+        title?: string;
+        tags?: string[];
+        prompt?: string;
+        clearAll?: boolean;
+      }
+    ) => {
+      if (!user) return;
+      const cleanNote = note.trim();
+      const existing = dayNotes[dateKey];
+      const ref = doc(db, "users", user.uid, "dayNotes", dateKey);
+
+      if (extra?.clearAll) {
+        await runWrite(() => deleteDoc(ref));
+        return;
+      }
+
+      const mergedTitle =
+        extra && extra.title !== undefined
+          ? extra.title.trim().slice(0, 160)
+          : (existing?.title || "").trim();
+      const mergedPrompt =
+        extra && extra.prompt !== undefined
+          ? extra.prompt.trim().slice(0, 300)
+          : (existing?.prompt || "").trim();
+      const mergedTags =
+        extra && extra.tags !== undefined
+          ? Array.from(
+              new Set(
+                extra.tags
+                  .map((t) => t.trim().toLowerCase().slice(0, 40))
+                  .filter(Boolean)
+              )
+            ).slice(0, 15)
+          : existing?.tags || [];
+
+      if (
+        !cleanNote &&
+        !mood &&
+        !mergedTitle &&
+        !mergedPrompt &&
+        mergedTags.length === 0
+      ) {
+        await runWrite(() => deleteDoc(ref));
+        return;
+      }
+
+      const payload: DayNote = {
+        date: dateKey,
+        mood,
+        note: cleanNote.slice(0, 25000),
+        ...(mergedTitle ? { title: mergedTitle } : {}),
+        ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
+        ...(mergedPrompt ? { prompt: mergedPrompt } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      await runWrite(() => setDoc(ref, payload));
+    },
+    [user, dayNotes, runWrite]
+  );
 
   const runMigrationDryRun = async () => {
     if (!user) {

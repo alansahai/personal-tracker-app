@@ -559,5 +559,18 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     expect(normalizeExpense("bad", { amountPaise: 12.5 })).toBeNull();
     const expCfg = normalizeExpenseSettings({});
     expect(expCfg.categories.length).toBeGreaterThan(0);
+
+    const longDiary = normalizeDayNote("2027-01-15", {
+      mood: "good",
+      title: "Deep work session",
+      note: "A".repeat(4000),
+      tags: ["DeepWork", "Coding", "deepwork"],
+      prompt: "What moved the needle?",
+      updatedAt: "2027-01-15T18:00:00.000Z",
+    });
+    expect(longDiary?.note).toHaveLength(4000);
+    expect(longDiary?.title).toBe("Deep work session");
+    expect(longDiary?.tags).toEqual(["deepwork", "coding"]);
+    expect(longDiary?.prompt).toBe("What moved the needle?");
   });
 });

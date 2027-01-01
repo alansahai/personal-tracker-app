@@ -751,7 +751,10 @@ export const journalMoodSchema = z.enum([
 export const dayNoteSchema = z.object({
   date: dateKeySchema,
   mood: journalMoodSchema.nullable().default(null),
-  note: z.string().max(1000).default(""),
+  title: z.string().max(160).optional(),
+  note: z.string().max(25000).default(""),
+  tags: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
+  prompt: z.string().max(300).optional(),
   updatedAt: z.string().min(10).max(64),
 });
 
@@ -761,10 +764,28 @@ export function normalizeDayNote(
 ): DayNote | null {
   if (!isValidDateKey(dateId)) return null;
   const moodParsed = journalMoodSchema.safeParse(raw.mood);
+  const tags = Array.isArray(raw.tags)
+    ? Array.from(
+        new Set(
+          raw.tags
+            .filter((t): t is string => typeof t === "string")
+            .map((t) => t.trim().toLowerCase().slice(0, 40))
+            .filter(Boolean)
+        )
+      ).slice(0, 15)
+    : undefined;
+
   const parsed = dayNoteSchema.safeParse({
     date: dateId,
     mood: moodParsed.success ? moodParsed.data : null,
-    note: typeof raw.note === "string" ? raw.note : "",
+    ...(typeof raw.title === "string" && raw.title.trim()
+      ? { title: raw.title.trim().slice(0, 160) }
+      : {}),
+    note: typeof raw.note === "string" ? raw.note.slice(0, 25000) : "",
+    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(typeof raw.prompt === "string" && raw.prompt.trim()
+      ? { prompt: raw.prompt.trim().slice(0, 300) }
+      : {}),
     updatedAt:
       typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
         ? raw.updatedAt
