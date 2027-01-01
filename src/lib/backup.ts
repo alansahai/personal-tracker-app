@@ -18,6 +18,9 @@ import {
   BackupFileData,
   backupFileSchema,
   normalizeDayNote,
+  normalizeExpense,
+  normalizeExpenseRecurrence,
+  normalizeExpenseSettings,
   normalizeGoal,
   normalizeHabit,
   normalizeHabitLog,
@@ -43,6 +46,9 @@ export interface BackupPayloadV2 {
   logs: Array<Record<string, unknown> & { id: string }>;
   tasks: Array<Record<string, unknown> & { id: string }>;
   projects: Array<Record<string, unknown> & { id: string }>;
+  expenses: Array<Record<string, unknown> & { id: string }>;
+  expenseRecurrences: Array<Record<string, unknown> & { id: string }>;
+  expenseSettings: Record<string, unknown> | null;
   restDays: Array<Record<string, unknown> & { id: string }>;
   yearSummaries: Array<Record<string, unknown> & { id: string }>;
   goals: Array<Record<string, unknown> & { id: string }>;
@@ -66,6 +72,9 @@ export async function exportUserDataReadOnly(
     legacyLogsSnap,
     tasksSnap,
     projectsSnap,
+    expensesSnap,
+    expenseRecSnap,
+    expenseSettingsSnap,
     restDaysSnap,
     yearSummariesSnap,
     goalsSnap,
@@ -78,6 +87,9 @@ export async function exportUserDataReadOnly(
     getDocs(collection(firestore, "users", uid, "logs")),
     getDocs(collection(firestore, "users", uid, "tasks")),
     getDocs(collection(firestore, "users", uid, "projects")),
+    getDocs(collection(firestore, "users", uid, "expenses")),
+    getDocs(collection(firestore, "users", uid, "expenseRecurrences")),
+    getDoc(doc(firestore, "users", uid, "expenseSettings", "config")),
     getDocs(collection(firestore, "users", uid, "restDays")),
     getDocs(collection(firestore, "users", uid, "yearSummaries")),
     getDocs(collection(firestore, "users", uid, "goals")),
@@ -105,6 +117,11 @@ export async function exportUserDataReadOnly(
     logs: mapDocs(legacyLogsSnap.docs),
     tasks: mapDocs(tasksSnap.docs),
     projects: mapDocs(projectsSnap.docs),
+    expenses: mapDocs(expensesSnap.docs),
+    expenseRecurrences: mapDocs(expenseRecSnap.docs),
+    expenseSettings: expenseSettingsSnap.exists()
+      ? (expenseSettingsSnap.data() as Record<string, unknown>)
+      : null,
     restDays: mapDocs(restDaysSnap.docs),
     yearSummaries: mapDocs(yearSummariesSnap.docs),
     goals: mapDocs(goalsSnap.docs),
@@ -221,6 +238,9 @@ export interface BackupImportResult {
   restoredHabitLogs: number;
   restoredTasks: number;
   restoredProjects: number;
+  restoredExpenses: number;
+  restoredExpenseRecurrences: number;
+  restoredExpenseSettings: boolean;
   restoredRestDays: number;
   restoredYearSummaries: number;
   restoredGoals: number;
@@ -373,6 +393,57 @@ export async function importBackupToFirestore(
     restoredProjects++;
   }
 
+  let restoredExpenseSettings = false;
+  if (backup.expenseSettings) {
+    const normalizedSettings = normalizeExpenseSettings(
+      backup.expenseSettings as Record<string, unknown>
+    );
+    ops.push({
+      ref: doc(firestore, "users", uid, "expenseSettings", "config"),
+      data: {
+        ...normalizedSettings,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      },
+    });
+    restoredExpenseSettings = true;
+  }
+
+  let restoredExpenses = 0;
+  for (const rawExp of backup.expenses || []) {
+    const id = typeof rawExp.id === "string" ? rawExp.id : "";
+    if (!id) continue;
+    const normalized = normalizeExpense(id, rawExp);
+    if (!normalized) continue;
+    const { id: _id, ...rest } = normalized;
+    void _id;
+    ops.push({
+      ref: doc(firestore, "users", uid, "expenses", id),
+      data: {
+        ...rest,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      },
+    });
+    restoredExpenses++;
+  }
+
+  let restoredExpenseRecurrences = 0;
+  for (const rawRec of backup.expenseRecurrences || []) {
+    const id = typeof rawRec.id === "string" ? rawRec.id : "";
+    if (!id) continue;
+    const normalized = normalizeExpenseRecurrence(id, rawRec);
+    if (!normalized) continue;
+    const { id: _id, ...rest } = normalized;
+    void _id;
+    ops.push({
+      ref: doc(firestore, "users", uid, "expenseRecurrences", id),
+      data: {
+        ...rest,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      },
+    });
+    restoredExpenseRecurrences++;
+  }
+
   let restoredRestDays = 0;
   for (const rawRest of backup.restDays || []) {
     const id = typeof rawRest.id === "string" ? rawRest.id : "";
@@ -463,6 +534,9 @@ export async function importBackupToFirestore(
     restoredHabitLogs,
     restoredTasks,
     restoredProjects,
+    restoredExpenses,
+    restoredExpenseRecurrences,
+    restoredExpenseSettings,
     restoredRestDays,
     restoredYearSummaries,
     restoredGoals,

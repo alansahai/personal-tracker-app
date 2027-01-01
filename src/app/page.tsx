@@ -10,6 +10,7 @@ import { TodayView } from "@/components/TodayView";
 import { HabitTrackerView } from "@/components/HabitTrackerView";
 import { TaskPlannerView } from "@/components/TaskPlannerView";
 import { ProjectsView } from "@/components/ProjectsView";
+import { ExpensesView } from "@/components/ExpensesView";
 import { GoalsView } from "@/components/GoalsView";
 import { SettingsView } from "@/components/SettingsView";
 import { UndoToast } from "@/components/UndoToast";
@@ -34,6 +35,7 @@ import {
   Settings,
   SunMedium,
   Target,
+  Wallet,
   X,
 } from "lucide-react";
 
@@ -85,6 +87,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     description: "Build log, blockers & synced tasks",
     Icon: FolderGit2,
     compactPrimary: true,
+  },
+  {
+    id: "expenses",
+    label: "Expenses",
+    description: "INR spending log, budgets & CSV",
+    Icon: Wallet,
   },
   {
     id: "goals",
@@ -384,6 +392,7 @@ function AppShell() {
             {activeTab === "habits" && <HabitTrackerView />}
             {activeTab === "tasks" && <TaskPlannerView />}
             {activeTab === "projects" && <ProjectsView />}
+            {activeTab === "expenses" && <ExpensesView />}
             {activeTab === "goals" && <GoalsView />}
             {activeTab === "settings" && <SettingsView />}
           </ErrorBoundary>

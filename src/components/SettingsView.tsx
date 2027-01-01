@@ -8,6 +8,7 @@ import {
   exportTasksToCsv,
   exportUserDataReadOnly,
 } from "@/lib/backup";
+import { exportExpensesToCsv } from "@/lib/expenses";
 import { MigrationDryRunReport } from "@/lib/migration";
 import { triggerFileDownload as triggerDownload } from "@/lib/download";
 import { PwaInstallButton } from "./PwaInstallButton";
@@ -37,6 +38,8 @@ export function SettingsView() {
     habits,
     habitLogs,
     tasks,
+    expenses,
+    expenseSettings,
     selectedYear,
     availableYears,
     setSelectedYear,
@@ -125,7 +128,7 @@ export function SettingsView() {
         "application/json"
       );
       setExportSummary(
-        `Exported ${payload.habits.length} habit(s), ${payload.habitLogs.length} v2 log(s), ${payload.logs.length} legacy day(s), ${payload.tasks.length} task(s), ${payload.projects.length} project(s), ${payload.goals.length} goal(s), and ${payload.dayNotes.length} journal note(s).`
+        `Exported ${payload.habits.length} habit(s), ${payload.habitLogs.length} v2 log(s), ${payload.logs.length} legacy day(s), ${payload.tasks.length} task(s), ${payload.projects.length} project(s), ${payload.expenses.length} expense(s), ${payload.goals.length} goal(s), and ${payload.dayNotes.length} journal note(s).`
       );
     } catch (err) {
       setExportError(
@@ -154,6 +157,15 @@ export function SettingsView() {
     );
   };
 
+  const handleExportExpensesCsv = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerDownload(
+      `alan-tracker-expenses-${stamp}.csv`,
+      exportExpensesToCsv(expenses, expenseSettings.categories),
+      "text/csv;charset=utf-8"
+    );
+  };
+
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -165,7 +177,7 @@ export function SettingsView() {
       const raw = await file.text();
       const res = await importBackupJson(raw);
       setImportStatus(
-        `Restored ${res.restoredHabits} habit(s), ${res.restoredHabitLogs} habit log(s), ${res.restoredTasks} task(s), ${res.restoredProjects} project(s), ${res.restoredGoals} goal(s), and ${res.restoredDayNotes} journal note(s).`
+        `Restored ${res.restoredHabits} habit(s), ${res.restoredHabitLogs} habit log(s), ${res.restoredTasks} task(s), ${res.restoredProjects} project(s), ${res.restoredExpenses} expense(s), ${res.restoredGoals} goal(s), and ${res.restoredDayNotes} journal note(s).`
       );
     } catch (err) {
       setImportError(
@@ -490,6 +502,16 @@ export function SettingsView() {
           >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Export Tasks CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportExpensesCsv}
+            disabled={!user}
+            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium transition hover:border-emerald-500/40 disabled:opacity-60"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Export Expenses CSV
           </button>
 
           <input

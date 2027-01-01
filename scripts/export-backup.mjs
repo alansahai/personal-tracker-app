@@ -71,6 +71,9 @@ async function main() {
     logs,
     tasks,
     projects,
+    expenses,
+    expenseRecurrences,
+    expenseSettingsDocs,
     restDays,
     yearSummaries,
     goals,
@@ -82,12 +85,17 @@ async function main() {
     listAllDocs(firestoreBase, `users/${uid}/logs`, token),
     listAllDocs(firestoreBase, `users/${uid}/tasks`, token),
     listAllDocs(firestoreBase, `users/${uid}/projects`, token),
+    listAllDocs(firestoreBase, `users/${uid}/expenses`, token),
+    listAllDocs(firestoreBase, `users/${uid}/expenseRecurrences`, token),
+    listAllDocs(firestoreBase, `users/${uid}/expenseSettings`, token),
     listAllDocs(firestoreBase, `users/${uid}/restDays`, token),
     listAllDocs(firestoreBase, `users/${uid}/yearSummaries`, token),
     listAllDocs(firestoreBase, `users/${uid}/goals`, token),
     listAllDocs(firestoreBase, `users/${uid}/weeklyReviews`, token),
     listAllDocs(firestoreBase, `users/${uid}/dayNotes`, token),
   ]);
+
+  const expenseSettings = expenseSettingsDocs.find((d) => d.id === "config") || null;
 
   const payload = {
     exportedAt: new Date().toISOString(),
@@ -101,6 +109,9 @@ async function main() {
     logs,
     tasks,
     projects,
+    expenses,
+    expenseRecurrences,
+    expenseSettings,
     restDays,
     yearSummaries,
     goals,
@@ -116,7 +127,7 @@ async function main() {
 
   console.log(`Backup saved: ${outPath}`);
   console.log(
-    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, projects: ${projects.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
+    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, projects: ${projects.length}, expenses: ${expenses.length}, expenseRecurrences: ${expenseRecurrences.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
   );
 }
 

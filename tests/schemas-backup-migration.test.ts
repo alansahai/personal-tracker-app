@@ -6,6 +6,8 @@ import {
   habitLogSchema,
   habitSchema,
   normalizeDayNote,
+  normalizeExpense,
+  normalizeExpenseSettings,
   normalizeGoal,
   normalizeProject,
   normalizeTask,
@@ -545,5 +547,17 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     expect(normTask.projectId).toBe("p1");
     expect(normTask.isReminder).toBe(true);
     expect(normTask.reminderMinutesBefore).toBe(60);
+
+    const normExp = normalizeExpense("e1", {
+      amountPaise: 14999,
+      categoryId: "food",
+      paymentMethod: "upi",
+      date: "2027-01-12",
+      note: "Coffee",
+    });
+    expect(normExp?.amountPaise).toBe(14999);
+    expect(normalizeExpense("bad", { amountPaise: 12.5 })).toBeNull();
+    const expCfg = normalizeExpenseSettings({});
+    expect(expCfg.categories.length).toBeGreaterThan(0);
   });
 });

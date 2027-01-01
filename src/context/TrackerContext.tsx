@@ -7,6 +7,7 @@ import React, {
   useState,
   useCallback,
   useMemo,
+  useRef,
 } from "react";
 import {
   User,
@@ -31,11 +32,15 @@ import {
   runTransaction,
   increment,
   onSnapshotsInSync,
+  writeBatch,
 } from "firebase/firestore";
 import { auth, db, googleProvider, ALLOWED_EMAIL } from "@/lib/firebase";
 import {
   CURRENT_SCHEMA_VERSION,
   DayNote,
+  Expense,
+  ExpenseRecurrence,
+  ExpenseSettings,
   Goal,
   Habit,
   HabitLog,
@@ -56,6 +61,9 @@ import {
 } from "@/lib/dates";
 import {
   normalizeDayNote,
+  normalizeExpense,
+  normalizeExpenseRecurrence,
+  normalizeExpenseSettings,
   normalizeGoal,
   normalizeHabit,
   normalizeHabitLog,
@@ -66,6 +74,11 @@ import {
   normalizeWeeklyReview,
   normalizeYearSummary,
 } from "@/lib/schemas";
+import {
+  computeDueRecurringExpenses,
+  createDefaultExpenseSettings,
+  formatInrFromPaise,
+} from "@/lib/expenses";
 import {
   buildHabitLogDocId,
   computeYearSummary,
@@ -130,6 +143,9 @@ interface TrackerContextValue {
   toggleRestDay: (dateKey: string, reason?: string) => Promise<void>;
   tasks: PlannerTask[];
   projects: Project[];
+  expenses: Expense[];
+  expenseRecurrences: ExpenseRecurrence[];
+  expenseSettings: ExpenseSettings;
   goals: Goal[];
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -192,6 +208,29 @@ interface TrackerContextValue {
     projectId: string,
     noteId: string
   ) => Promise<void>;
+  addExpense: (
+    expense: Omit<
+      Expense,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt"
+    >
+  ) => Promise<void>;
+  updateExpense: (id: string, updates: Partial<Expense>) => Promise<void>;
+  deleteExpense: (id: string) => Promise<void>;
+  saveExpenseSettings: (
+    settings: Omit<ExpenseSettings, "schemaVersion" | "updatedAt">
+  ) => Promise<void>;
+  addExpenseRecurrence: (
+    recurrence: Omit<
+      ExpenseRecurrence,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt" | "lastGeneratedDate"
+    >
+  ) => Promise<void>;
+  updateExpenseRecurrence: (
+    id: string,
+    updates: Partial<ExpenseRecurrence>
+  ) => Promise<void>;
+  deleteExpenseRecurrence: (id: string) => Promise<void>;
+  syncRecurringExpenses: (upToDateKey?: string) => Promise<number>;
   addGoal: (
     goal: Omit<Goal, "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed">
   ) => Promise<void>;
@@ -252,6 +291,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
   const [tasks, setTasks] = useState<PlannerTask[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [expenseRecurrences, setExpenseRecurrences] = useState<ExpenseRecurrence[]>([]);
+  const [expenseSettings, setExpenseSettings] = useState<ExpenseSettings>(() =>
+    createDefaultExpenseSettings()
+  );
+  const [expensesReady, setExpensesReady] = useState(false);
+  const [recurrencesReady, setRecurrencesReady] = useState(false);
+  const recurringSyncInFlightRef = useRef(false);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [weeklyReviews, setWeeklyReviews] = useState<Record<string, WeeklyReview>>({});
   const [dayNotes, setDayNotes] = useState<Record<string, DayNote>>({});
@@ -515,6 +562,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setYearSummaries({});
       setTasks([]);
       setProjects([]);
+      setExpenses([]);
+      setExpenseRecurrences([]);
+      setExpenseSettings(createDefaultExpenseSettings());
+      setExpensesReady(false);
+      setRecurrencesReady(false);
       setGoals([]);
       setWeeklyReviews({});
       setDayNotes({});
@@ -625,6 +677,60 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubExpenses = onSnapshot(
+      query(collection(db, "users", uid, "expenses"), orderBy("date", "desc")),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: Expense[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeExpense(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setExpenses(list);
+        setExpensesReady(true);
+      },
+      handleSnapError
+    );
+
+    const unsubExpenseRecurrences = onSnapshot(
+      collection(db, "users", uid, "expenseRecurrences"),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: ExpenseRecurrence[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeExpenseRecurrence(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setExpenseRecurrences(list);
+        setRecurrencesReady(true);
+      },
+      handleSnapError
+    );
+
+    const unsubExpenseSettings = onSnapshot(
+      doc(db, "users", uid, "expenseSettings", "config"),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        if (snap.exists()) {
+          setExpenseSettings(
+            normalizeExpenseSettings(snap.data() as Record<string, unknown>)
+          );
+        } else {
+          setExpenseSettings(createDefaultExpenseSettings());
+        }
+      },
+      handleSnapError
+    );
+
     const unsubGoals = onSnapshot(
       query(collection(db, "users", uid, "goals"), orderBy("year", "asc")),
       { includeMetadataChanges: true },
@@ -664,6 +770,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubSummaries();
       unsubTasks();
       unsubProjects();
+      unsubExpenses();
+      unsubExpenseRecurrences();
+      unsubExpenseSettings();
       unsubGoals();
       unsubWeeklyReviews();
     };
@@ -764,7 +873,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     await firebaseSignOut(auth);
   };
 
-  const runWrite = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const runWrite = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
     try {
       setDataError(null);
       return await fn();
@@ -773,7 +882,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setDataError(msg);
       throw new Error(msg);
     }
-  };
+  }, []);
 
   const updateProfile = async (updates: Partial<UserProfile>) => {
     if (!user) return;
@@ -1267,6 +1376,273 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const addExpense = async (
+    expense: Omit<
+      Expense,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt"
+    >
+  ) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    const createdRef = await runWrite(() =>
+      addDoc(collection(db, "users", user.uid, "expenses"), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        amountPaise: Math.max(1, Math.trunc(expense.amountPaise)),
+        categoryId: expense.categoryId,
+        paymentMethod: expense.paymentMethod,
+        date: expense.date,
+        note: expense.note.trim(),
+        recurringTemplateId: expense.recurringTemplateId ?? null,
+        occurrenceKey: expense.occurrenceKey ?? null,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+    pushUndo({
+      label: `Added ${formatInrFromPaise(expense.amountPaise)}`,
+      undo: () =>
+        runWrite(() =>
+          deleteDoc(doc(db, "users", user.uid, "expenses", createdRef.id))
+        ),
+    });
+  };
+
+  const updateExpense = async (id: string, updates: Partial<Expense>) => {
+    if (!user) return;
+    const previous = expenses.find((e) => e.id === id);
+    const now = new Date().toISOString();
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "expenses", id), {
+        ...updates,
+        ...(updates.amountPaise !== undefined
+          ? { amountPaise: Math.max(1, Math.trunc(updates.amountPaise)) }
+          : {}),
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        updatedAt: now,
+      })
+    );
+    if (previous) {
+      const { id: _ignored, ...prevRest } = previous;
+      void _ignored;
+      pushUndo({
+        label: `Updated ${formatInrFromPaise(
+          updates.amountPaise ?? previous.amountPaise
+        )}`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "expenses", id), prevRest)
+          ),
+      });
+    }
+  };
+
+  const deleteExpense = async (id: string) => {
+    if (!user) return;
+    const snapshot = expenses.find((e) => e.id === id);
+    await runWrite(() =>
+      deleteDoc(doc(db, "users", user.uid, "expenses", id))
+    );
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted ${formatInrFromPaise(snapshot.amountPaise)}`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "expenses", id), rest)
+          ),
+      });
+    }
+  };
+
+  const saveExpenseSettings = async (
+    next: Omit<ExpenseSettings, "schemaVersion" | "updatedAt">
+  ) => {
+    if (!user) return;
+    const payload: ExpenseSettings = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      monthlyBudgetPaise: next.monthlyBudgetPaise,
+      categories: next.categories,
+      updatedAt: new Date().toISOString(),
+    };
+    await runWrite(() =>
+      setDoc(doc(db, "users", user.uid, "expenseSettings", "config"), payload)
+    );
+  };
+
+  const syncRecurringExpenses = useCallback(
+    async (upToDateKey?: string): Promise<number> => {
+      if (!user || recurringSyncInFlightRef.current) return 0;
+      const targetKey = upToDateKey || toLocalDateKey(new Date());
+      const nowIso = new Date().toISOString();
+      const plan = computeDueRecurringExpenses(
+        expenseRecurrences,
+        expenses,
+        targetKey,
+        nowIso
+      );
+      if (
+        plan.expensesToCreate.length === 0 &&
+        plan.templateUpdates.length === 0
+      ) {
+        return 0;
+      }
+
+      recurringSyncInFlightRef.current = true;
+      try {
+        await runWrite(async () => {
+          const ops: Array<() => void> = [];
+          const allBatches: Array<ReturnType<typeof writeBatch>> = [];
+          let batch = writeBatch(db);
+          let countInBatch = 0;
+
+          const pushOp = (fn: () => void) => {
+            ops.push(fn);
+          };
+          void pushOp;
+
+          for (const item of plan.expensesToCreate) {
+            batch.set(
+              doc(db, "users", user.uid, "expenses", item.id),
+              item.data,
+              { merge: false }
+            );
+            countInBatch++;
+            if (countInBatch >= 350) {
+              allBatches.push(batch);
+              batch = writeBatch(db);
+              countInBatch = 0;
+            }
+          }
+          for (const upd of plan.templateUpdates) {
+            batch.update(
+              doc(db, "users", user.uid, "expenseRecurrences", upd.id),
+              {
+                lastGeneratedDate: upd.lastGeneratedDate,
+                updatedAt: nowIso,
+              }
+            );
+            countInBatch++;
+            if (countInBatch >= 350) {
+              allBatches.push(batch);
+              batch = writeBatch(db);
+              countInBatch = 0;
+            }
+          }
+          if (countInBatch > 0) {
+            allBatches.push(batch);
+          }
+          for (const b of allBatches) {
+            await b.commit();
+          }
+        });
+        return plan.expensesToCreate.length;
+      } finally {
+        recurringSyncInFlightRef.current = false;
+      }
+    },
+    [user, expenseRecurrences, expenses, runWrite]
+  );
+
+  useEffect(() => {
+    if (!user || !expensesReady || !recurrencesReady) return;
+    syncRecurringExpenses().catch(() => {});
+  }, [user, expensesReady, recurrencesReady, syncRecurringExpenses]);
+
+  const addExpenseRecurrence = async (
+    recurrence: Omit<
+      ExpenseRecurrence,
+      "id" | "schemaVersion" | "createdAt" | "updatedAt" | "lastGeneratedDate"
+    >
+  ) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    const docRef = await runWrite(() =>
+      addDoc(collection(db, "users", user.uid, "expenseRecurrences"), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        amountPaise: Math.max(1, Math.trunc(recurrence.amountPaise)),
+        categoryId: recurrence.categoryId,
+        paymentMethod: recurrence.paymentMethod,
+        note: recurrence.note.trim(),
+        frequency: recurrence.frequency,
+        startDate: recurrence.startDate,
+        lastGeneratedDate: null,
+        active: recurrence.active,
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+    // Immediately materialize any due occurrences up to today cleanly
+    const createdModel: ExpenseRecurrence = {
+      id: docRef.id,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      ...recurrence,
+      lastGeneratedDate: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const plan = computeDueRecurringExpenses(
+      [createdModel],
+      expenses,
+      toLocalDateKey(new Date()),
+      now
+    );
+    if (
+      plan.expensesToCreate.length > 0 ||
+      plan.templateUpdates.length > 0
+    ) {
+      await runWrite(async () => {
+        const batch = writeBatch(db);
+        for (const item of plan.expensesToCreate) {
+          batch.set(doc(db, "users", user.uid, "expenses", item.id), item.data);
+        }
+        for (const upd of plan.templateUpdates) {
+          batch.update(
+            doc(db, "users", user.uid, "expenseRecurrences", upd.id),
+            {
+              lastGeneratedDate: upd.lastGeneratedDate,
+              updatedAt: now,
+            }
+          );
+        }
+        await batch.commit();
+      });
+    }
+  };
+
+  const updateExpenseRecurrence = async (
+    id: string,
+    updates: Partial<ExpenseRecurrence>
+  ) => {
+    if (!user) return;
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "expenseRecurrences", id), {
+        ...updates,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const deleteExpenseRecurrence = async (id: string) => {
+    if (!user) return;
+    const snapshot = expenseRecurrences.find((r) => r.id === id);
+    await runWrite(() =>
+      deleteDoc(doc(db, "users", user.uid, "expenseRecurrences", id))
+    );
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Removed recurring "${snapshot.note || snapshot.categoryId}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "expenseRecurrences", id), rest)
+          ),
+      });
+    }
+  };
+
   const addGoal = async (
     goal: Omit<
       Goal,
@@ -1450,6 +1826,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         toggleRestDay,
         tasks,
         projects,
+        expenses,
+        expenseRecurrences,
+        expenseSettings,
         goals,
         signInWithGoogle,
         signOut,
@@ -1470,6 +1849,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         toggleArchiveProject,
         addProjectProgressNote,
         removeProjectProgressNote,
+        addExpense,
+        updateExpense,
+        deleteExpense,
+        saveExpenseSettings,
+        addExpenseRecurrence,
+        updateExpenseRecurrence,
+        deleteExpenseRecurrence,
+        syncRecurringExpenses,
         addGoal,
         updateGoal,
         toggleGoalMilestone,

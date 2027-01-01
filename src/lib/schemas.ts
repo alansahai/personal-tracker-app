@@ -2,6 +2,12 @@ import { z } from "zod";
 import {
   CURRENT_SCHEMA_VERSION,
   DayNote,
+  Expense,
+  ExpenseCategory,
+  ExpensePaymentMethod,
+  ExpenseRecurrence,
+  ExpenseRecurrenceFrequency,
+  ExpenseSettings,
   Goal,
   GoalMilestone,
   GoalPeriod,
@@ -23,6 +29,7 @@ import {
   YearSummary,
 } from "@/types/tracker";
 import { isValidDateKey, toLocalDateKey } from "@/lib/dates";
+import { DEFAULT_EXPENSE_CATEGORIES } from "@/lib/expenses";
 
 export const dateKeySchema = z
   .string()
@@ -195,6 +202,9 @@ export const backupFileSchema = z.object({
   logs: z.array(z.record(z.string(), z.unknown())).optional(),
   tasks: z.array(z.record(z.string(), z.unknown())).default([]),
   projects: z.array(z.record(z.string(), z.unknown())).optional(),
+  expenses: z.array(z.record(z.string(), z.unknown())).optional(),
+  expenseRecurrences: z.array(z.record(z.string(), z.unknown())).optional(),
+  expenseSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   restDays: z.array(z.record(z.string(), z.unknown())).optional(),
   yearSummaries: z.array(z.record(z.string(), z.unknown())).optional(),
   goals: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -761,4 +771,215 @@ export function normalizeDayNote(
         : new Date().toISOString(),
   });
   return parsed.success ? parsed.data : null;
+}
+
+export const expensePaymentMethodSchema = z.enum(["upi", "cash", "card"]);
+export const expenseRecurrenceFrequencySchema = z.enum([
+  "daily",
+  "weekly",
+  "monthly",
+]);
+
+export const expenseCategorySchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(50),
+  budgetPaise: z.number().int().min(1).max(1_000_000_000).nullable().default(null),
+});
+
+export const expenseSettingsSchema = z.object({
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+  monthlyBudgetPaise: z
+    .number()
+    .int()
+    .min(1)
+    .max(1_000_000_000)
+    .nullable()
+    .default(null),
+  categories: z.array(expenseCategorySchema).min(1).max(40),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export const expenseSchema = z
+  .object({
+    id: z.string().min(1).max(160),
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+    amountPaise: z.number().int().min(1).max(1_000_000_000),
+    categoryId: z.string().trim().min(1).max(64),
+    paymentMethod: expensePaymentMethodSchema,
+    date: dateKeySchema,
+    note: z.string().max(300).default(""),
+    recurringTemplateId: z.string().min(1).max(128).nullable().optional(),
+    occurrenceKey: z.string().min(1).max(160).nullable().optional(),
+    createdAt: z.string().min(10).max(64),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .strict();
+
+export const expenseRecurrenceSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+    amountPaise: z.number().int().min(1).max(1_000_000_000),
+    categoryId: z.string().trim().min(1).max(64),
+    paymentMethod: expensePaymentMethodSchema,
+    note: z.string().max(300).default(""),
+    frequency: expenseRecurrenceFrequencySchema,
+    startDate: dateKeySchema,
+    lastGeneratedDate: dateKeySchema.nullable().default(null),
+    active: z.boolean().default(true),
+    createdAt: z.string().min(10).max(64),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .strict();
+
+export function normalizeExpenseSettings(
+  raw: Record<string, unknown>
+): ExpenseSettings {
+  const categories: ExpenseCategory[] = Array.isArray(raw.categories)
+    ? raw.categories
+        .map((c) => expenseCategorySchema.safeParse(c))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+        .slice(0, 40)
+    : [];
+  const monthlyBudgetPaise =
+    typeof raw.monthlyBudgetPaise === "number" &&
+    Number.isInteger(raw.monthlyBudgetPaise) &&
+    raw.monthlyBudgetPaise >= 1 &&
+    raw.monthlyBudgetPaise <= 1_000_000_000
+      ? raw.monthlyBudgetPaise
+      : null;
+
+  return {
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    monthlyBudgetPaise,
+    categories:
+      categories.length > 0
+        ? categories
+        : DEFAULT_EXPENSE_CATEGORIES.map((c) => ({ ...c })),
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+export function normalizeExpense(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): Expense | null {
+  const amountPaise =
+    typeof raw.amountPaise === "number" &&
+    Number.isInteger(raw.amountPaise) &&
+    raw.amountPaise >= 1 &&
+    raw.amountPaise <= 1_000_000_000
+      ? raw.amountPaise
+      : null;
+  if (amountPaise === null) return null;
+
+  const pmParsed = expensePaymentMethodSchema.safeParse(raw.paymentMethod);
+  const paymentMethod: ExpensePaymentMethod = pmParsed.success
+    ? pmParsed.data
+    : "upi";
+  const date =
+    typeof raw.date === "string" && isValidDateKey(raw.date)
+      ? raw.date
+      : fallbackTodayKey;
+  const nowIso = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : nowIso;
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    amountPaise,
+    categoryId:
+      typeof raw.categoryId === "string" && raw.categoryId.trim()
+        ? raw.categoryId.trim().slice(0, 64)
+        : "other",
+    paymentMethod,
+    date,
+    note: typeof raw.note === "string" ? raw.note.slice(0, 300) : "",
+    recurringTemplateId:
+      typeof raw.recurringTemplateId === "string" &&
+      raw.recurringTemplateId.trim()
+        ? raw.recurringTemplateId.trim().slice(0, 128)
+        : null,
+    occurrenceKey:
+      typeof raw.occurrenceKey === "string" && raw.occurrenceKey.trim()
+        ? raw.occurrenceKey.trim().slice(0, 160)
+        : null,
+    createdAt,
+    updatedAt,
+  };
+}
+
+export function normalizeExpenseRecurrence(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): ExpenseRecurrence | null {
+  const amountPaise =
+    typeof raw.amountPaise === "number" &&
+    Number.isInteger(raw.amountPaise) &&
+    raw.amountPaise >= 1 &&
+    raw.amountPaise <= 1_000_000_000
+      ? raw.amountPaise
+      : null;
+  if (amountPaise === null) return null;
+
+  const freqParsed = expenseRecurrenceFrequencySchema.safeParse(raw.frequency);
+  const frequency: ExpenseRecurrenceFrequency = freqParsed.success
+    ? freqParsed.data
+    : "monthly";
+  const pmParsed = expensePaymentMethodSchema.safeParse(raw.paymentMethod);
+  const paymentMethod: ExpensePaymentMethod = pmParsed.success
+    ? pmParsed.data
+    : "upi";
+  const startDate =
+    typeof raw.startDate === "string" && isValidDateKey(raw.startDate)
+      ? raw.startDate
+      : fallbackTodayKey;
+  const lastGeneratedDate =
+    typeof raw.lastGeneratedDate === "string" &&
+    isValidDateKey(raw.lastGeneratedDate)
+      ? raw.lastGeneratedDate
+      : null;
+  const nowIso = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt
+      : nowIso;
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt
+      : createdAt;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    amountPaise,
+    categoryId:
+      typeof raw.categoryId === "string" && raw.categoryId.trim()
+        ? raw.categoryId.trim().slice(0, 64)
+        : "other",
+    paymentMethod,
+    note: typeof raw.note === "string" ? raw.note.slice(0, 300) : "",
+    frequency,
+    startDate,
+    lastGeneratedDate,
+    active: raw.active === undefined ? true : Boolean(raw.active),
+    createdAt,
+    updatedAt,
+  };
 }

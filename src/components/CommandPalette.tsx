@@ -2,8 +2,14 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTracker } from "@/context/TrackerContext";
-import { AppTabId, HabitType, TaskPriority } from "@/types/tracker";
+import {
+  AppTabId,
+  ExpensePaymentMethod,
+  HabitType,
+  TaskPriority,
+} from "@/types/tracker";
 import { toLocalDateKey } from "@/lib/dates";
+import { rupeesInputToPaise } from "@/lib/expenses";
 import { deriveHabitLogStatus, isHabitDueOnDate } from "@/lib/scoring";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
@@ -22,6 +28,7 @@ import {
   SunMedium,
   Target,
   Timer,
+  Wallet,
   X,
 } from "lucide-react";
 
@@ -35,7 +42,12 @@ interface PaletteItem {
   run: () => void | Promise<void>;
 }
 
-type PaletteMode = "search" | "add-task" | "add-habit" | "add-project";
+type PaletteMode =
+  | "search"
+  | "add-task"
+  | "add-habit"
+  | "add-project"
+  | "add-expense";
 
 export function CommandPalette({
   open,
@@ -53,11 +65,13 @@ export function CommandPalette({
     logsByDate,
     tasks,
     projects,
+    expenseSettings,
     setHabitLogValue,
     incrementHabitLogValue,
     addTask,
     addHabit,
     addProject,
+    addExpense,
   } = useTracker();
 
   const [mode, setMode] = useState<PaletteMode>("search");
@@ -78,6 +92,14 @@ export function CommandPalette({
   // Quick Add Project state
   const [projectName, setProjectName] = useState("");
   const [projectDeadline, setProjectDeadline] = useState("");
+
+  // Quick Add Expense state (never asks for card/account numbers)
+  const [expenseAmount, setExpenseAmount] = useState("");
+  const [expenseCategoryId, setExpenseCategoryId] = useState("food");
+  const [expenseMethod, setExpenseMethod] =
+    useState<ExpensePaymentMethod>("upi");
+  const [expenseNote, setExpenseNote] = useState("");
+  const [expenseError, setExpenseError] = useState<string | null>(null);
 
   // Quick Add Habit state
   const [habitTitle, setHabitTitle] = useState("");
@@ -121,6 +143,10 @@ export function CommandPalette({
       setTaskIsReminder(false);
       setProjectName("");
       setProjectDeadline("");
+      setExpenseAmount("");
+      setExpenseMethod("upi");
+      setExpenseNote("");
+      setExpenseError(null);
       setHabitTitle("");
       setTimeout(() => inputRef.current?.focus(), 10);
     }
@@ -181,6 +207,21 @@ export function CommandPalette({
         },
       },
       {
+        id: "quick-add-expense",
+        group: "Quick Add",
+        label: "Quick Add Expense (INR ₹)",
+        hint: "Log spend",
+        Icon: Wallet,
+        keywords: "add expense spend inr paise upi cash card budget money",
+        run: () => {
+          setExpenseCategoryId(expenseSettings.categories[0]?.id || "food");
+          setExpenseNote(queryText.trim());
+          setExpenseAmount("");
+          setExpenseError(null);
+          setMode("add-expense");
+        },
+      },
+      {
         id: "nav-today",
         group: "Navigate",
         label: "Go to Today",
@@ -237,6 +278,18 @@ export function CommandPalette({
         keywords: "projects log progress notes blockers timeline",
         run: () => {
           onNavigate("projects");
+          onClose();
+        },
+      },
+      {
+        id: "nav-expenses",
+        group: "Navigate",
+        label: "Go to Expense Log (INR)",
+        hint: "Expenses",
+        Icon: Wallet,
+        keywords: "expenses money spend budget inr upi charts csv",
+        run: () => {
+          onNavigate("expenses");
           onClose();
         },
       },
@@ -339,6 +392,7 @@ export function CommandPalette({
     habits,
     logsByDate,
     tasks,
+    expenseSettings.categories,
     todayKey,
     queryText,
     onNavigate,
@@ -430,6 +484,32 @@ export function CommandPalette({
     }
   };
 
+  const handleQuickAddExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const paise = rupeesInputToPaise(expenseAmount);
+    if (paise === null) {
+      setExpenseError("Enter valid INR amount (e.g. 120 or 49.50).");
+      return;
+    }
+    setExpenseError(null);
+    setSubmitting(true);
+    try {
+      await addExpense({
+        amountPaise: paise,
+        categoryId:
+          expenseCategoryId || expenseSettings.categories[0]?.id || "other",
+        paymentMethod: expenseMethod,
+        date: todayKey,
+        note: expenseNote.trim(),
+        recurringTemplateId: null,
+        occurrenceKey: null,
+      });
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleQuickAddHabit = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = habitTitle.trim();
@@ -496,6 +576,8 @@ export function CommandPalette({
                     : "Quick Add Task"
                   : mode === "add-project"
                   ? "Quick Add Project"
+                  : mode === "add-expense"
+                  ? "Quick Add Expense (INR)"
                   : "Quick Add Daily Habit"}
               </span>
               <button
@@ -778,6 +860,114 @@ export function CommandPalette({
               >
                 <Check className="h-3.5 w-3.5" />
                 {submitting ? "Adding..." : "Create Project"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === "add-expense" && (
+          <form onSubmit={handleQuickAddExpense} className="space-y-3 p-4">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="qa-exp-amt"
+                  className="block text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Amount (INR ₹) *
+                </label>
+                <input
+                  id="qa-exp-amt"
+                  type="text"
+                  inputMode="decimal"
+                  autoFocus
+                  required
+                  value={expenseAmount}
+                  onChange={(e) => setExpenseAmount(e.target.value)}
+                  placeholder="e.g. 250 or 99.50"
+                  className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-num text-sm text-[var(--text-primary)]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="qa-exp-cat"
+                  className="block text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Category
+                </label>
+                <select
+                  id="qa-exp-cat"
+                  value={expenseCategoryId}
+                  onChange={(e) => setExpenseCategoryId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                >
+                  {expenseSettings.categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="qa-exp-pm"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Method
+                </label>
+                <select
+                  id="qa-exp-pm"
+                  value={expenseMethod}
+                  onChange={(e) =>
+                    setExpenseMethod(e.target.value as ExpensePaymentMethod)
+                  }
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
+                >
+                  <option value="upi">UPI</option>
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="qa-exp-note"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Note
+                </label>
+                <input
+                  id="qa-exp-note"
+                  type="text"
+                  maxLength={300}
+                  value={expenseNote}
+                  onChange={(e) => setExpenseNote(e.target.value)}
+                  placeholder="Optional note"
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+
+            {expenseError && (
+              <p className="text-xs text-[var(--tone-rose)]">{expenseError}</p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode("search")}
+                className="rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {submitting ? "Adding..." : "Log Spend"}
               </button>
             </div>
           </form>

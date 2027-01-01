@@ -446,6 +446,9 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       restoredHabitLogs: 2,
       restoredTasks: 1,
       restoredProjects: 0,
+      restoredExpenses: 0,
+      restoredExpenseRecurrences: 0,
+      restoredExpenseSettings: false,
       restoredRestDays: 0,
       restoredYearSummaries: 0,
       restoredGoals: 0,
@@ -699,6 +702,77 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
         completed: false,
         createdAt: "2027-01-01T10:00:00.000Z",
         updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+  });
+
+  it("enforces Expense Log INR integer paise, payment method, and sensitive-field denial rules", async () => {
+    const db = ownerDb();
+
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "expenses", "exp-1"), {
+        schemaVersion: 2,
+        amountPaise: 24550,
+        categoryId: "food",
+        paymentMethod: "upi",
+        date: "2027-01-12",
+        note: "Masala dosa",
+        recurringTemplateId: null,
+        occurrenceKey: null,
+        createdAt: "2027-01-12T09:00:00.000Z",
+        updatedAt: "2027-01-12T09:00:00.000Z",
+      })
+    );
+
+    // Float paise rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "expenses", "exp-float"), {
+        schemaVersion: 2,
+        amountPaise: 245.5,
+        categoryId: "food",
+        paymentMethod: "upi",
+        date: "2027-01-12",
+        note: "",
+        createdAt: "2027-01-12T09:00:00.000Z",
+        updatedAt: "2027-01-12T09:00:00.000Z",
+      })
+    );
+
+    // Sensitive bank/card fields explicitly rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "expenses", "exp-card"), {
+        schemaVersion: 2,
+        amountPaise: 50000,
+        categoryId: "bills",
+        paymentMethod: "card",
+        date: "2027-01-12",
+        note: "Bad field",
+        cardNumber: "1234",
+        createdAt: "2027-01-12T09:00:00.000Z",
+        updatedAt: "2027-01-12T09:00:00.000Z",
+      })
+    );
+
+    // Stranger cannot read owner's expenses
+    await assertFails(
+      getDoc(doc(strangerDb(), "users", OWNER_UID, "expenses", "exp-1"))
+    );
+
+    // expenseSettings config doc allowed; other doc IDs denied
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "expenseSettings", "config"), {
+        schemaVersion: 2,
+        monthlyBudgetPaise: 2500000,
+        categories: [{ id: "food", name: "Food", budgetPaise: 500000 }],
+        updatedAt: "2027-01-01T00:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "expenseSettings", "other"), {
+        schemaVersion: 2,
+        monthlyBudgetPaise: null,
+        categories: [{ id: "food", name: "Food", budgetPaise: null }],
+        updatedAt: "2027-01-01T00:00:00.000Z",
       })
     );
   });

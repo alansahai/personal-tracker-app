@@ -121,6 +121,7 @@ export type AppTabId =
   | "habits"
   | "tasks"
   | "projects"
+  | "expenses"
   | "goals"
   | "settings";
 
@@ -217,5 +218,51 @@ export interface DayNote {
   date: string; // YYYY-MM-DD
   mood: JournalMood | null;
   note: string;
+  updatedAt: string;
+}
+
+export type ExpensePaymentMethod = "upi" | "cash" | "card";
+
+export type ExpenseRecurrenceFrequency = "daily" | "weekly" | "monthly";
+
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  budgetPaise: number | null;
+}
+
+export interface ExpenseSettings {
+  schemaVersion: number;
+  monthlyBudgetPaise: number | null;
+  categories: ExpenseCategory[];
+  updatedAt: string;
+}
+
+export interface Expense {
+  id: string;
+  schemaVersion: number;
+  amountPaise: number;
+  categoryId: string;
+  paymentMethod: ExpensePaymentMethod;
+  date: string; // YYYY-MM-DD local date
+  note: string;
+  recurringTemplateId?: string | null;
+  occurrenceKey?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExpenseRecurrence {
+  id: string;
+  schemaVersion: number;
+  amountPaise: number;
+  categoryId: string;
+  paymentMethod: ExpensePaymentMethod;
+  note: string;
+  frequency: ExpenseRecurrenceFrequency;
+  startDate: string; // YYYY-MM-DD local date
+  lastGeneratedDate: string | null;
+  active: boolean;
+  createdAt: string;
   updatedAt: string;
 }

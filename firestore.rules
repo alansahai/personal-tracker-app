@@ -187,6 +187,59 @@ service cloud.firestore {
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
     }
 
+    function isValidExpense(d) {
+      return d.amountPaise is int
+        && d.amountPaise >= 1
+        && d.amountPaise <= 1000000000
+        && d.categoryId is string
+        && d.categoryId.size() >= 1
+        && d.categoryId.size() <= 64
+        && d.paymentMethod in ['upi', 'cash', 'card']
+        && isDateKey(d.date)
+        && d.note is string
+        && d.note.size() <= 300
+        && !('cardNumber' in d)
+        && !('accountNumber' in d)
+        && !('bankAccount' in d)
+        && !('cvv' in d)
+        && !('ifsc' in d)
+        && (!('recurringTemplateId' in d) || d.recurringTemplateId == null || (d.recurringTemplateId is string && d.recurringTemplateId.size() >= 1 && d.recurringTemplateId.size() <= 128))
+        && (!('occurrenceKey' in d) || d.occurrenceKey == null || (d.occurrenceKey is string && d.occurrenceKey.size() >= 1 && d.occurrenceKey.size() <= 160))
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    function isValidExpenseRecurrence(d) {
+      return d.amountPaise is int
+        && d.amountPaise >= 1
+        && d.amountPaise <= 1000000000
+        && d.categoryId is string
+        && d.categoryId.size() >= 1
+        && d.categoryId.size() <= 64
+        && d.paymentMethod in ['upi', 'cash', 'card']
+        && d.note is string
+        && d.note.size() <= 300
+        && d.frequency in ['daily', 'weekly', 'monthly']
+        && isDateKey(d.startDate)
+        && (d.lastGeneratedDate == null || isDateKey(d.lastGeneratedDate))
+        && d.active is bool
+        && !('cardNumber' in d)
+        && !('accountNumber' in d)
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    function isValidExpenseSettings(d) {
+      return (d.monthlyBudgetPaise == null || (d.monthlyBudgetPaise is int && d.monthlyBudgetPaise >= 1 && d.monthlyBudgetPaise <= 1000000000))
+        && d.categories is list
+        && d.categories.size() >= 1
+        && d.categories.size() <= 40
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
     function isValidWeeklyReview(weekId, d) {
       return weekId.matches('^\\d{4}-W(0[1-9]|[1-4]\\d|5[0-3])$')
         && d.weekKey == weekId
@@ -253,6 +306,22 @@ service cloud.firestore {
       match /projects/{projectId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidProject(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /expenses/{expenseId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidExpense(request.resource.data);
+      }
+
+      match /expenseRecurrences/{recId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidExpenseRecurrence(request.resource.data);
+      }
+
+      match /expenseSettings/{settingId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && settingId == 'config' && isValidExpenseSettings(request.resource.data);
         allow delete: if false;
       }
 
