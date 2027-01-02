@@ -14,6 +14,8 @@ import { rupeesInputToPaise } from "@/lib/expenses";
 import { deriveHabitLogStatus, isHabitDueOnDate } from "@/lib/scoring";
 import { startFocusSession } from "./FocusTimerBanner";
 import { ExpenseCategorySelect } from "./ExpenseCategorySelect";
+import { MeetingCategorySelect } from "./MeetingCategorySelect";
+import { getMeetingCategoryTemplate } from "@/lib/meetings";
 import {
   ArrowRight,
   Award,
@@ -22,6 +24,7 @@ import {
   CalendarCheck2,
   Check,
   CheckCircle2,
+  ClipboardList,
   Command,
   FolderGit2,
   LayoutDashboard,
@@ -51,6 +54,7 @@ type PaletteMode =
   | "add-task"
   | "add-habit"
   | "add-project"
+  | "add-meeting"
   | "add-expense"
   | "add-achievement";
 
@@ -72,11 +76,14 @@ export function CommandPalette({
     projects,
     expenseSettings,
     addExpenseCategory,
+    meetingSettings,
+    addMeetingCategory,
     setHabitLogValue,
     incrementHabitLogValue,
     addTask,
     addHabit,
     addProject,
+    addMeetingNote,
     addExpense,
     addAchievement,
   } = useTracker();
@@ -99,6 +106,11 @@ export function CommandPalette({
   // Quick Add Project state
   const [projectName, setProjectName] = useState("");
   const [projectDeadline, setProjectDeadline] = useState("");
+
+  // Quick Add Meeting state
+  const [meetingTitle, setMeetingTitle] = useState("");
+  const [meetingCategoryId, setMeetingCategoryId] = useState("office");
+  const [meetingGroupName, setMeetingGroupName] = useState("");
 
   // Quick Add Expense state (never asks for card/account numbers)
   const [expenseAmount, setExpenseAmount] = useState("");
@@ -152,6 +164,15 @@ export function CommandPalette({
     }
   }, [expenseSettings.categories, expenseCategoryId]);
 
+  useEffect(() => {
+    if (
+      !meetingSettings.categories.some((c) => c.id === meetingCategoryId) &&
+      meetingSettings.categories[0]
+    ) {
+      setMeetingCategoryId(meetingSettings.categories[0].id);
+    }
+  }, [meetingSettings.categories, meetingCategoryId]);
+
   // Reset modal state on open
   useEffect(() => {
     if (open) {
@@ -164,6 +185,8 @@ export function CommandPalette({
       setTaskIsReminder(false);
       setProjectName("");
       setProjectDeadline("");
+      setMeetingTitle("");
+      setMeetingGroupName("");
       setExpenseAmount("");
       setExpenseMethod("upi");
       setExpenseNote("");
@@ -216,6 +239,19 @@ export function CommandPalette({
         run: () => {
           setProjectName(queryText.trim());
           setMode("add-project");
+        },
+      },
+      {
+        id: "quick-add-meeting",
+        group: "Quick Add",
+        label: "Start Meeting Note (MoM)",
+        hint: "Church/College/Office",
+        Icon: ClipboardList,
+        keywords: "add meeting minutes mom church college office notes export pdf png",
+        run: () => {
+          setMeetingTitle(queryText.trim());
+          setMeetingCategoryId(meetingSettings.categories[0]?.id || "office");
+          setMode("add-meeting");
         },
       },
       {
@@ -315,6 +351,18 @@ export function CommandPalette({
         keywords: "projects log progress notes blockers timeline",
         run: () => {
           onNavigate("projects");
+          onClose();
+        },
+      },
+      {
+        id: "nav-meetings",
+        group: "Navigate",
+        label: "Go to Meeting Notes (MoM)",
+        hint: "Meetings",
+        Icon: ClipboardList,
+        keywords: "meetings minutes mom church college office export pdf png",
+        run: () => {
+          onNavigate("meetings");
           onClose();
         },
       },
@@ -454,6 +502,7 @@ export function CommandPalette({
     logsByDate,
     tasks,
     expenseSettings.categories,
+    meetingSettings.categories,
     todayKey,
     queryText,
     onNavigate,
@@ -539,6 +588,44 @@ export function CommandPalette({
         links: [],
       });
       onNavigate("projects");
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleQuickAddMeeting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = meetingTitle.trim();
+    if (!clean) return;
+    setSubmitting(true);
+    try {
+      const catId =
+        meetingCategoryId || meetingSettings.categories[0]?.id || "other";
+      const tpl = getMeetingCategoryTemplate(catId);
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(
+        now.getMinutes()
+      ).padStart(2, "0")}`;
+      await addMeetingNote({
+        title: clean,
+        categoryId: catId,
+        groupName: meetingGroupName.trim(),
+        date: todayKey,
+        startTime: hhmm,
+        endTime: null,
+        location: "",
+        attendees: [],
+        agenda: tpl.agendaStarter,
+        minutes: tpl.minutesStarter,
+        decisions: [],
+        actionItems: [],
+        tags: [],
+        projectId: null,
+        goalId: null,
+        calendarEventId: null,
+      });
+      onNavigate("meetings");
       onClose();
     } finally {
       setSubmitting(false);
@@ -659,6 +746,8 @@ export function CommandPalette({
                     : "Quick Add Task"
                   : mode === "add-project"
                   ? "Quick Add Project"
+                  : mode === "add-meeting"
+                  ? "Start Meeting Note (MoM)"
                   : mode === "add-expense"
                   ? "Quick Add Expense (INR)"
                   : mode === "add-achievement"
@@ -1048,6 +1137,82 @@ export function CommandPalette({
               >
                 <Check className="h-3.5 w-3.5" />
                 {submitting ? "Adding..." : "Log Spend"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {mode === "add-meeting" && (
+          <form onSubmit={handleQuickAddMeeting} className="space-y-3 p-4">
+            <div>
+              <label
+                htmlFor="qa-meeting-title"
+                className="block text-xs font-semibold text-[var(--text-secondary)]"
+              >
+                Meeting Title *
+              </label>
+              <input
+                id="qa-meeting-title"
+                type="text"
+                autoFocus
+                required
+                value={meetingTitle}
+                onChange={(e) => setMeetingTitle(e.target.value)}
+                placeholder="e.g. Sunday Youth Team Sync"
+                className="mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="qa-meeting-category"
+                  className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Category
+                </label>
+                <MeetingCategorySelect
+                  id="qa-meeting-category"
+                  compact
+                  value={meetingCategoryId}
+                  categories={meetingSettings.categories}
+                  onChange={setMeetingCategoryId}
+                  onAddCategory={addMeetingCategory}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="qa-meeting-group"
+                  className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Group / Team (optional)
+                </label>
+                <input
+                  id="qa-meeting-group"
+                  type="text"
+                  value={meetingGroupName}
+                  onChange={(e) => setMeetingGroupName(e.target.value)}
+                  placeholder="e.g. Youth Choir, CS Dept"
+                  className="mt-1 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode("search")}
+                className="rounded-xl border border-[var(--border-default)] px-3 py-1.5 text-xs text-[var(--text-secondary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {submitting ? "Creating..." : "Open Meeting"}
               </button>
             </div>
           </form>

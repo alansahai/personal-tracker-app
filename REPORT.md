@@ -1,6 +1,6 @@
 # Engineering Report — Alan S · 2027 Personal Tracker & Personal OS Modules
 
-Branch: `feat/personal-os-modules` (branched from `main` `fb6c36a`)  
+Branch: `feat/meetings-and-habit-polish` (branched from `main` `e3dcd6b`)  
 Status: Implementation, unit tests, lint, TypeScript check, production build, and live emulator browser QA complete; **no `git push`, branch merge, Vercel deployment, Firestore rules publish, or live Firebase write was executed.**
 
 ---
@@ -53,57 +53,60 @@ All foundational Phase 1–4 architecture remains intact on this branch:
 
 ---
 
-## 2. Partly Done & Not Run Items
-
-- **Emulator Security Rules Suite (`npm run test:emulator`) — `NOT RUN ON NEW BRANCH (SANDBOX BLOCKED)`**:
-  - [tests/emulator.rules.test.ts](tests/emulator.rules.test.ts) was updated with rule tests for `projects`, `expenses`, `expenseRecurrences`, `expenseSettings`, extended `dayNotes`, `achievements`, and updated backup assertions.
-  - Because the agent sandbox enforces `http_proxy` / `https_proxy`, Node gRPC calls to `127.0.0.1:8080` fail inside the sandbox (`Code: 14 UNAVAILABLE`). See [BLOCKED.md](file:///d:/SRIT/ALAN%27S%20PERSONAL%20TRACKER/BLOCKED.md). Must be run locally before publishing `firestore.rules`.
-- **Web Push Scheduler**: Intentionally not implemented (`docs/web-push-options.md` documents free scheduling options only).
-- **Live Push / Merge / Deploy / Rules Publish**: Intentionally not executed per hard safety rules.
+### Feature 5 — Habit Counter Editing, Forgotten-Day Catch-Up & Delete Separation + Meeting Notes (MoM) Tracker (`feat/meetings-and-habit-polish`)
+- **Habit Counter & Yesterday Editing (`src/components/HabitLogEditorModal.tsx`, `src/components/QuickLogBar.tsx`, `src/components/ContributionHeatmap.tsx`, `src/components/TodayView.tsx`, `src/components/HabitTrackerView.tsx`, `src/components/DashboardView.tsx`, `firestore.rules`)**:
+  - Unified `<HabitLogEditorModal />` across all 4 habit views so any habit (`Yes / No`, `Count`, `Minutes`) can be toggled (`Done` / `Not Done`), adjusted with `-1` / `+1` / `+5` or exact numeric input, and annotated on Today, Yesterday, or any clicked Heatmap date — with **zero Delete Habit buttons** inside Portfolio or Today.
+  - Enabled owner-only habit deletion in `firestore.rules` (`allow delete: if isOwner(userId)` on `habits/{habitId}`) exposed strictly inside `HabitTrackerView` (`"Delete Habit Permanently?"` modal with `"Archive Instead"` + `UndoToast`), while keeping `habitLogs/` and legacy `logs/` delete-protected.
+- **Meeting Notes & MoM Tracker (`src/lib/meetings.ts`, `src/lib/categories.ts`, `src/components/InlineCategorySelect.tsx`, `src/components/MeetingCategorySelect.tsx`, `src/components/MeetingsView.tsx`, `src/components/CommandPalette.tsx`, `src/lib/backup.ts`, `scripts/export-backup.mjs`)**:
+  - Dedicated `Meetings` tab (`AppTabId` `"meetings"`, nested cleanly in mobile `More`, desktop nav, and `CommandPalette`, strictly excluded from `DashboardView` and signed-out views) with `850ms` autosave, Google Calendar event pre-fill, Decisions, and 1-tap `+ Push to Planner` action items (`linkedTaskId`).
+  - Dynamic Firestore-backed categories (`Church`, `College`, `Office`, `Other`, plus user-created custom categories persisted in `users/{uid}/meetingSettings/config`).
+  - Supports Archive/Unarchive plus protected Delete (`UndoToast` immediate delete for empty drafts; confirm modal for non-empty minutes).
+- **App-UI PNG & Option-A PDF Export (`src/lib/meetingExport.ts`, `src/components/MeetingExportModal.tsx`, `src/app/globals.css`)**:
+  - Live `App Dark` / `Clean Light` share card preview matching the active theme/palette with customizable header label and visibility checkboxes, zero-dependency 2x high-DPI `.png` download / Web Share API, zero-dependency multi-page `.pdf` binary generator (`DCTDecode`), `@media print` vector sheet, and Markdown copy.
 
 ---
 
-## 3. Latest Verification Results (Executed After Final Edits on `feat/personal-os-modules`)
+## 2. Partly Done & Not Run Items
 
-*(Exact results from final verification run on `feat/personal-os-modules`:)*
-- **Lint (`npm run lint`)**: Passed (`eslint .`, `0` errors / `0` warnings).
+- **Emulator Security Rules Suite (`npm run test:emulator`) — `NOT RUN INSIDE SANDBOX AFTER NEW RULES EDITS (SANDBOX PROXY BLOCKED)`**:
+  - `tests/emulator.rules.test.ts` was updated with the revised verified-owner `habits` deletion assertions plus full `meetings` and `meetingSettings` rule tests.
+  - Must be run locally outside the sandbox (`npm run test:emulator` with Java 21/25 on PATH) **before** deploying updated `firestore.rules`.
+- **Web Push Scheduler**: Intentionally not implemented (`docs/web-push-options.md` documents free scheduling options only).
+- **Live Push / Merge / Deploy / Rules Publish**: Intentionally not executed without user approval.
+
+---
+
+## 3. Latest Verification Results (`feat/meetings-and-habit-polish`)
+
+- **Lint (`npm run lint`)**: Passed cleanly (`0` errors, `0` warnings).
 - **Type Check (`npm exec tsc -- --noEmit`)**: Passed (`0` errors).
-- **Unit & Integration Tests (`npm test`)**: **10 test files passed, 47 tests passed (`0` failed, `0` skipped)**:
-  - `tests/dates.test.ts` (`9` tests)
-  - `tests/scoring.test.ts` (`7` tests)
-  - `tests/schemas-backup-migration.test.ts` (`8` tests — includes Projects, Expenses, Diary, Achievements & legacy backup backward compatibility)
-  - `tests/focus-timer.test.ts` (`1` test)
-  - `tests/goals.test.ts` (`6` tests — includes linked projects)
-  - `tests/insights.test.ts` (`2` tests)
-  - `tests/ics.test.ts` (`3` tests — includes `.ics` `VALARM` reminders)
-  - `tests/expenses.test.ts` (`4` tests)
-  - `tests/diary.test.ts` (`4` tests)
-  - `tests/achievements.test.ts` (`3` tests)
-- **Production Build (`npm run build` with `NEXT_PUBLIC_USE_EMULATOR=true`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-personal-tracker`)**: Passed (`✓ Compiled successfully`, `✓ Generating static pages (4/4)`).
-- **Browser QA Against Local Firebase Auth + Firestore Emulators (`http://127.0.0.1:3100/`, `demo-personal-tracker`)**:
-  - Verified signed-out privacy, verified Google Auth Emulator login (`alansahai123@gmail.com`), Portfolio isolation (after UI polish hiding project-linked tasks on Portfolio and deduplicating project badge in TodayView), Command Palette actions, interactive flows across Projects/Expenses/Diary/Vault, Dark & Light modes + all 3 accent palettes (`1280x800`), and `360x800` mobile layout checks (`0` overflow elements via DOM bounding boxes and screenshots, `0` uncaught JS/page errors).
+- **Unit Tests (`npm test`)**: **12 test files passed, 56 tests passed (`0` failed, `0` skipped)** (including `tests/meetings.test.ts` covering categories, filtering, wrapping, and multi-page `%PDF-1.4` xref structure, plus `tests/schemas-backup-migration.test.ts` backward compatibility).
+- **Production Build (`npm run build`)**: Passed cleanly (`10/10` static pages generated).
+- **Live Emulator Browser QA (`http://127.0.0.1:3100/`, `demo-personal-tracker`, `360x800` mobile & `1280x800` desktop)**:
+  - Verified signed-out isolation, Google Auth sign-in (`alansahai123@gmail.com`), Portfolio QuickLogBar `Yesterday` switching & `17 -> 19` counter updates, Portfolio Heatmap `"Activity · Jan 1, 2027"` inline editing with zero Delete buttons, Habitats tab Edit + real Delete confirmation, Meetings persistent custom category `"Youth Choir"`, `+ Push to Planner` sync, `.png` & `.pdf` export generation/downloads, empty draft immediate delete + Undo, `0` horizontal overflow, and `0` uncaught JS/console errors.
 
 ---
 
 ## 4. Manual Steps for You
 
-1. **Run Firestore Emulator Rules Suite Locally Outside Sandbox**:
+1. **Run Firestore Emulator Rules Suite Locally Before Deploying Rules**:
    ```powershell
+   $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")
    npm run test:emulator
    ```
-   Confirm `tests/emulator.rules.test.ts` passes all cases on your Windows terminal before publishing rules.
+   Confirm `tests/emulator.rules.test.ts` passes cleanly on your machine.
 2. **Verify Firebase Auth Console Settings**:
    - Ensure **Email/Password** provider is disabled and **Google** sign-in + authorized domain `alan-personal-tracker-app.vercel.app` remain active.
-3. **Review Branch Commits Before Merging / Pushing**:
+3. **Review Commits Before Merging to `main` / Pushing**:
    ```powershell
-   git log --oneline main..feat/personal-os-modules
+   git log --oneline main..feat/meetings-and-habit-polish
    ```
 
 ---
 
 ## 5. Production Deployment & Rollback Order
 
-Follow this exact sequence when deploying updates from `feat/personal-os-modules`:
+Follow this exact sequence when deploying updates from `feat/meetings-and-habit-polish`:
 
 ### Pre-Flight & Safe Deployment Order
 1. **Run Local Rule Tests**: Run `npm run test:emulator` locally (`100%` pass required).
@@ -116,17 +119,17 @@ Follow this exact sequence when deploying updates from `feat/personal-os-modules
    - Freeze legacy `logs/` rule (`allow create, update, delete: if false;` on `users/{uid}/logs/{day}`), take Backup #2 (`node scripts/export-backup.mjs`), deploy app code so PWA service worker updates, run `node scripts/migrate-v1-to-v2.mjs` (dry-run), then `node scripts/migrate-v1-to-v2.mjs --apply`, and verify idempotency.
    - *(If your live database is already on `habitLogs/` V2, simply proceed with Backup #1 -> Deploy App -> Publish Rules.)*
 4. **Deploy App Code (`main` -> Vercel)**:
-   - Merge `feat/personal-os-modules` into `main` only after reviewing diff, push to GitHub, and verify Vercel deployment succeeds with live Firebase env vars (`NEXT_PUBLIC_USE_EMULATOR` **not** set to `true` in production).
+   - Merge `feat/meetings-and-habit-polish` into `main` only after reviewing diff, push to GitHub, and verify Vercel deployment succeeds with live Firebase env vars (`NEXT_PUBLIC_USE_EMULATOR` **not** set to `true` in production).
 5. **Publish Updated `firestore.rules`**:
    ```powershell
    firebase deploy --only firestore:rules
    ```
-   Enables validated rules for `projects/`, `expenses/`, `expenseRecurrences/`, `expenseSettings/`, extended `dayNotes/`, updated `tasks/` & `goals/`, and `achievements/`, while maintaining `allow delete: if false` on `habits`, `habitLogs`, `projects`, `yearSummaries`, `weeklyReviews`, and `logs`.
+   Enables validated rules for `meetings/`, `meetingSettings/`, `projects/`, `expenses/`, `expenseRecurrences/`, `expenseSettings/`, extended `dayNotes/`, updated `habits/`, `tasks/` & `goals/`, and `achievements/`, while maintaining `allow delete: if false` on `habitLogs`, `projects`, `yearSummaries`, `weeklyReviews`, and `logs`.
 6. **Production Smoke Check**:
-   - Sign in as `alansahai123@gmail.com`, verify Portfolio shows no private module data, and create/reload a test entry in Projects, Expenses, Diary, and Vault.
+   - Sign in as `alansahai123@gmail.com`, verify Portfolio shows no private module data or habit Delete buttons, and verify Habit counter edits, Meetings custom category creation, and `.png`/`.pdf` exports.
 
 ### Non-Destructive Rollback Procedure
-1. **Take Backup Snapshot Before Reverting**: Run `node scripts/export-backup.mjs` so no newly created `projects`, `expenses`, `dayNotes`, `achievements`, or `habitLogs` are lost.
-2. **Never Delete `habitLogs/`, `projects/`, `expenses/`, `dayNotes/`, or `achievements/`**: Rollback of app/rules leaves stored documents intact.
+1. **Take Backup Snapshot Before Reverting**: Run `node scripts/export-backup.mjs` so no newly created `meetings`, `meetingSettings`, `projects`, `expenses`, `dayNotes`, `achievements`, or `habitLogs` are lost.
+2. **Never Delete `habitLogs/`, `meetings/`, `projects/`, `expenses/`, `dayNotes/`, or `achievements/`**: Rollback of app/rules leaves stored documents intact.
 3. **Revert App & Rules**:
    - Promote the previous stable Vercel deployment and restore the previous `firestore.rules` revision if needed (note: if rolling all the way back to V1 before `habitLogs/`, also run `node scripts/rollback-habitlogs-to-logs.mjs` without deleting `habitLogs/`).

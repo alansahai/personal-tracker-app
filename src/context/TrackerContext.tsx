@@ -50,6 +50,9 @@ import {
   HabitLog,
   JournalMood,
   MAX_REST_DAYS_PER_MONTH,
+  MeetingCategory,
+  MeetingNote,
+  MeetingSettings,
   PlannerTask,
   Project,
   ProjectProgressNote,
@@ -74,6 +77,8 @@ import {
   normalizeGoogleCalendarStatus,
   normalizeHabit,
   normalizeHabitLog,
+  normalizeMeetingNote,
+  normalizeMeetingSettings,
   normalizeProfile,
   normalizeProject,
   normalizeRestDay,
@@ -91,6 +96,12 @@ import {
   createExpenseCategory,
   formatInrFromPaise,
 } from "@/lib/expenses";
+import {
+  createDefaultMeetingSettings,
+  createMeetingCategory,
+  getMeetingCategoryName,
+  sortMeetingsNewestFirst,
+} from "@/lib/meetings";
 import {
   buildHabitLogDocId,
   computeYearSummary,
@@ -159,6 +170,8 @@ interface TrackerContextValue {
   expenseRecurrences: ExpenseRecurrence[];
   expenseSettings: ExpenseSettings;
   achievements: Achievement[];
+  meetings: MeetingNote[];
+  meetingSettings: MeetingSettings;
   calendarEvents: CalendarEvent[];
   googleCalendarStatus: GoogleCalendarStatus;
   calendarSyncing: boolean;
@@ -263,6 +276,28 @@ interface TrackerContextValue {
     updates: Partial<Achievement>
   ) => Promise<void>;
   deleteAchievement: (id: string) => Promise<void>;
+  addMeetingNote: (
+    note: Omit<
+      MeetingNote,
+      | "id"
+      | "schemaVersion"
+      | "createdAt"
+      | "updatedAt"
+      | "archived"
+      | "archivedAt"
+    >
+  ) => Promise<string | null>;
+  updateMeetingNote: (id: string, updates: Partial<MeetingNote>) => Promise<void>;
+  toggleArchiveMeeting: (id: string, archived: boolean) => Promise<void>;
+  deleteMeetingNote: (id: string) => Promise<void>;
+  saveMeetingSettings: (
+    settings: Omit<MeetingSettings, "schemaVersion" | "updatedAt">
+  ) => Promise<void>;
+  addMeetingCategory: (name: string) => Promise<MeetingCategory>;
+  pushMeetingActionItemToTask: (
+    meetingId: string,
+    actionItemId: string
+  ) => Promise<string | null>;
   connectGoogleCalendar: () => Promise<void>;
   syncGoogleCalendar: (silent?: boolean) => Promise<void>;
   disconnectGoogleCalendar: () => Promise<void>;
@@ -341,6 +376,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [recurrencesReady, setRecurrencesReady] = useState(false);
   const recurringSyncInFlightRef = useRef(false);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [meetings, setMeetings] = useState<MeetingNote[]>([]);
+  const [meetingSettings, setMeetingSettings] = useState<MeetingSettings>(() =>
+    createDefaultMeetingSettings()
+  );
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [googleCalendarStatus, setGoogleCalendarStatus] =
     useState<GoogleCalendarStatus>(() => createDefaultGoogleCalendarStatus());
@@ -621,6 +660,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setExpensesReady(false);
       setRecurrencesReady(false);
       setAchievements([]);
+      setMeetings([]);
+      setMeetingSettings(createDefaultMeetingSettings());
       setCalendarEvents([]);
       setGoogleCalendarStatus(createDefaultGoogleCalendarStatus());
       setGoals([]);
@@ -854,6 +895,40 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       handleSnapError
     );
 
+    const unsubMeetings = onSnapshot(
+      query(collection(db, "users", uid, "meetings"), orderBy("date", "desc")),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        const list: MeetingNote[] = [];
+        for (const d of snap.docs) {
+          const parsed = normalizeMeetingNote(
+            d.id,
+            d.data() as Record<string, unknown>
+          );
+          if (parsed) list.push(parsed);
+        }
+        setMeetings(sortMeetingsNewestFirst(list));
+      },
+      handleSnapError
+    );
+
+    const unsubMeetingSettings = onSnapshot(
+      doc(db, "users", uid, "meetingSettings", "config"),
+      { includeMetadataChanges: true },
+      (snap) => {
+        if (snap.metadata.hasPendingWrites) setHasPendingWrites(true);
+        if (snap.exists()) {
+          setMeetingSettings(
+            normalizeMeetingSettings(snap.data() as Record<string, unknown>)
+          );
+        } else {
+          setMeetingSettings(createDefaultMeetingSettings());
+        }
+      },
+      handleSnapError
+    );
+
     const unsubCalendarEvents = onSnapshot(
       query(
         collection(db, "users", uid, "calendarEvents"),
@@ -904,6 +979,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       unsubWeeklyReviews();
       unsubDayNotes();
       unsubAchievements();
+      unsubMeetings();
+      unsubMeetingSettings();
       unsubCalendarEvents();
       unsubCalendarMeta();
     };
@@ -1895,6 +1972,210 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const addMeetingNote = async (
+    note: Omit<
+      MeetingNote,
+      | "id"
+      | "schemaVersion"
+      | "createdAt"
+      | "updatedAt"
+      | "archived"
+      | "archivedAt"
+    >
+  ): Promise<string | null> => {
+    if (!user) return null;
+    const now = new Date().toISOString();
+    let createdId: string | null = null;
+    await runWrite(async () => {
+      const createdRef = await addDoc(
+        collection(db, "users", user.uid, "meetings"),
+        {
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          title: note.title.trim() || "Untitled Meeting",
+          categoryId: note.categoryId || "office",
+          groupName: note.groupName.trim(),
+          date: note.date,
+          startTime: note.startTime ?? null,
+          endTime: note.endTime ?? null,
+          location: note.location.trim(),
+          attendees: note.attendees,
+          agenda: note.agenda,
+          minutes: note.minutes,
+          decisions: note.decisions,
+          actionItems: note.actionItems,
+          tags: note.tags,
+          projectId: note.projectId ?? null,
+          goalId: note.goalId ?? null,
+          calendarEventId: note.calendarEventId ?? null,
+          archived: false,
+          archivedAt: null,
+          createdAt: now,
+          updatedAt: now,
+        }
+      );
+      createdId = createdRef.id;
+    });
+    return createdId;
+  };
+
+  const updateMeetingNote = async (
+    id: string,
+    updates: Partial<MeetingNote>
+  ) => {
+    if (!user) return;
+    const { id: _ignored, ...cleanUpdates } = updates;
+    void _ignored;
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "meetings", id), {
+        ...cleanUpdates,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const toggleArchiveMeeting = async (id: string, archived: boolean) => {
+    if (!user) return;
+    await runWrite(() =>
+      updateDoc(doc(db, "users", user.uid, "meetings", id), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        archived,
+        archivedAt: archived ? toLocalDateKey(new Date()) : null,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const deleteMeetingNote = async (id: string) => {
+    if (!user) return;
+    const snapshot = meetings.find((m) => m.id === id);
+    await runWrite(() => deleteDoc(doc(db, "users", user.uid, "meetings", id)));
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted meeting "${snapshot.title}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "meetings", id), rest)
+          ),
+      });
+    }
+  };
+
+  const persistMeetingSettings = async (payload: MeetingSettings) => {
+    if (!user) return;
+    const prevSettings = meetingSettings;
+    setMeetingSettings(payload);
+
+    const writePromise = runWrite(() =>
+      setDoc(doc(db, "users", user.uid, "meetingSettings", "config"), payload)
+    ).catch((err) => {
+      setMeetingSettings(prevSettings);
+      throw err;
+    });
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      void writePromise.catch(() => {});
+      return;
+    }
+
+    await writePromise;
+  };
+
+  const saveMeetingSettings = async (
+    next: Omit<MeetingSettings, "schemaVersion" | "updatedAt">
+  ) => {
+    if (!user) return;
+    await persistMeetingSettings({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      categories: next.categories,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const addMeetingCategory = async (name: string): Promise<MeetingCategory> => {
+    if (!user) {
+      throw new Error("You must be signed in to add a meeting category.");
+    }
+    const created = createMeetingCategory(name, meetingSettings.categories);
+    if (!created) {
+      throw new Error("Category name cannot be empty.");
+    }
+    if (created.isDuplicate) {
+      return created.category;
+    }
+    if (meetingSettings.categories.length >= 40) {
+      throw new Error("Maximum of 40 meeting categories reached.");
+    }
+    await persistMeetingSettings({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      categories: [...meetingSettings.categories, created.category],
+      updatedAt: new Date().toISOString(),
+    });
+    return created.category;
+  };
+
+  const pushMeetingActionItemToTask = async (
+    meetingId: string,
+    actionItemId: string
+  ): Promise<string | null> => {
+    if (!user) return null;
+    const meeting = meetings.find((m) => m.id === meetingId);
+    if (!meeting) return null;
+    const item = meeting.actionItems.find((a) => a.id === actionItemId);
+    if (!item) return null;
+    if (item.linkedTaskId) return item.linkedTaskId;
+
+    const categoryName = getMeetingCategoryName(
+      meeting.categoryId,
+      meetingSettings.categories
+    );
+    const nowIso = new Date().toISOString();
+    let taskId: string | null = null;
+
+    await runWrite(async () => {
+      const createdRef = await addDoc(
+        collection(db, "users", user.uid, "tasks"),
+        {
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          title: item.text,
+          description: [
+            `From meeting: ${meeting.title} (${categoryName})`,
+            item.assignee ? `Owner: ${item.assignee}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          priority: "medium",
+          tag: categoryName.slice(0, 50) || "Meeting",
+          deadline: item.dueDate || meeting.date,
+          projectId: meeting.projectId ?? null,
+          isReminder: Boolean(item.dueDate),
+          reminderMinutesBefore: item.dueDate ? 30 : null,
+          recurrence: "none",
+          snoozedUntil: null,
+          subtasks: [],
+          completed: item.completed,
+          completedAt: item.completed ? nowIso : null,
+          completedDate: item.completed ? toLocalDateKey(new Date()) : null,
+          createdAt: nowIso,
+        }
+      );
+      taskId = createdRef.id;
+
+      const updatedActions = meeting.actionItems.map((a) =>
+        a.id === actionItemId ? { ...a, linkedTaskId: createdRef.id } : a
+      );
+      await updateDoc(doc(db, "users", user.uid, "meetings", meetingId), {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        actionItems: updatedActions,
+        updatedAt: nowIso,
+      });
+    });
+
+    return taskId;
+  };
+
   const addGoal = async (
     goal: Omit<
       Goal,
@@ -2265,6 +2546,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         expenseRecurrences,
         expenseSettings,
         achievements,
+        meetings,
+        meetingSettings,
         calendarEvents,
         googleCalendarStatus,
         calendarSyncing,
@@ -2301,6 +2584,13 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         addAchievement,
         updateAchievement,
         deleteAchievement,
+        addMeetingNote,
+        updateMeetingNote,
+        toggleArchiveMeeting,
+        deleteMeetingNote,
+        saveMeetingSettings,
+        addMeetingCategory,
+        pushMeetingActionItemToTask,
         connectGoogleCalendar,
         syncGoogleCalendar,
         disconnectGoogleCalendar,

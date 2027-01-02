@@ -27,6 +27,8 @@ import {
   normalizeHabit,
   normalizeHabitLog,
   normalizeLegacyDayLog,
+  normalizeMeetingNote,
+  normalizeMeetingSettings,
   normalizeProfile,
   normalizeProject,
   normalizeRestDay,
@@ -52,6 +54,8 @@ export interface BackupPayloadV2 {
   expenseRecurrences: Array<Record<string, unknown> & { id: string }>;
   expenseSettings: Record<string, unknown> | null;
   achievements: Array<Record<string, unknown> & { id: string }>;
+  meetings: Array<Record<string, unknown> & { id: string }>;
+  meetingSettings: Record<string, unknown> | null;
   calendarEvents: Array<Record<string, unknown> & { id: string }>;
   restDays: Array<Record<string, unknown> & { id: string }>;
   yearSummaries: Array<Record<string, unknown> & { id: string }>;
@@ -80,6 +84,8 @@ export async function exportUserDataReadOnly(
     expenseRecSnap,
     expenseSettingsSnap,
     achievementsSnap,
+    meetingsSnap,
+    meetingSettingsSnap,
     calendarEventsSnap,
     restDaysSnap,
     yearSummariesSnap,
@@ -97,6 +103,8 @@ export async function exportUserDataReadOnly(
     getDocs(collection(firestore, "users", uid, "expenseRecurrences")),
     getDoc(doc(firestore, "users", uid, "expenseSettings", "config")),
     getDocs(collection(firestore, "users", uid, "achievements")),
+    getDocs(collection(firestore, "users", uid, "meetings")),
+    getDoc(doc(firestore, "users", uid, "meetingSettings", "config")),
     getDocs(collection(firestore, "users", uid, "calendarEvents")),
     getDocs(collection(firestore, "users", uid, "restDays")),
     getDocs(collection(firestore, "users", uid, "yearSummaries")),
@@ -131,6 +139,10 @@ export async function exportUserDataReadOnly(
       ? (expenseSettingsSnap.data() as Record<string, unknown>)
       : null,
     achievements: mapDocs(achievementsSnap.docs),
+    meetings: mapDocs(meetingsSnap.docs),
+    meetingSettings: meetingSettingsSnap.exists()
+      ? (meetingSettingsSnap.data() as Record<string, unknown>)
+      : null,
     calendarEvents: mapDocs(calendarEventsSnap.docs),
     restDays: mapDocs(restDaysSnap.docs),
     yearSummaries: mapDocs(yearSummariesSnap.docs),
@@ -252,6 +264,8 @@ export interface BackupImportResult {
   restoredExpenseRecurrences: number;
   restoredExpenseSettings: boolean;
   restoredAchievements: number;
+  restoredMeetings: number;
+  restoredMeetingSettings: boolean;
   restoredCalendarEvents: number;
   restoredRestDays: number;
   restoredYearSummaries: number;
@@ -474,6 +488,39 @@ export async function importBackupToFirestore(
     restoredAchievements++;
   }
 
+  let restoredMeetingSettings = false;
+  if (backup.meetingSettings) {
+    const normalizedSettings = normalizeMeetingSettings(
+      backup.meetingSettings as Record<string, unknown>
+    );
+    ops.push({
+      ref: doc(firestore, "users", uid, "meetingSettings", "config"),
+      data: {
+        ...normalizedSettings,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      },
+    });
+    restoredMeetingSettings = true;
+  }
+
+  let restoredMeetings = 0;
+  for (const rawMeeting of backup.meetings || []) {
+    const id = typeof rawMeeting.id === "string" ? rawMeeting.id : "";
+    if (!id) continue;
+    const normalized = normalizeMeetingNote(id, rawMeeting);
+    if (!normalized) continue;
+    const { id: _id, ...rest } = normalized;
+    void _id;
+    ops.push({
+      ref: doc(firestore, "users", uid, "meetings", id),
+      data: {
+        ...rest,
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+      },
+    });
+    restoredMeetings++;
+  }
+
   let restoredCalendarEvents = 0;
   for (const rawCal of backup.calendarEvents || []) {
     const id = typeof rawCal.id === "string" ? rawCal.id : "";
@@ -586,6 +633,8 @@ export async function importBackupToFirestore(
     restoredExpenseRecurrences,
     restoredExpenseSettings,
     restoredAchievements,
+    restoredMeetings,
+    restoredMeetingSettings,
     restoredCalendarEvents,
     restoredRestDays,
     restoredYearSummaries,

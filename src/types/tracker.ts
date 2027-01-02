@@ -121,6 +121,7 @@ export type AppTabId =
   | "habits"
   | "tasks"
   | "projects"
+  | "meetings"
   | "expenses"
   | "diary"
   | "vault"
@@ -325,5 +326,50 @@ export interface GoogleCalendarStatus {
   watchExpiresAt: string | null;
   calendarCount: number;
   webhookActive: boolean;
+  updatedAt: string;
+}
+
+export interface MeetingCategory {
+  id: string;
+  name: string;
+}
+
+export interface MeetingSettings {
+  schemaVersion: number;
+  categories: MeetingCategory[];
+  updatedAt: string;
+}
+
+export interface MeetingActionItem {
+  id: string;
+  text: string;
+  assignee: string;
+  dueDate: string | null; // YYYY-MM-DD local date or null
+  completed: boolean;
+  linkedTaskId: string | null;
+}
+
+export interface MeetingNote {
+  id: string;
+  schemaVersion: number;
+  title: string;
+  categoryId: string;
+  groupName: string;
+  date: string; // YYYY-MM-DD local date
+  startTime: string | null; // HH:MM or null
+  endTime: string | null; // HH:MM or null
+  location: string;
+  attendees: string[];
+  agenda: string;
+  minutes: string;
+  decisions: string[];
+  actionItems: MeetingActionItem[];
+  tags: string[];
+  projectId: string | null;
+  goalId: string | null;
+  calendarEventId: string | null;
+  archived: boolean;
+  archivedAt: string | null;
+  createdAt: string;
   updatedAt: string;
 }

@@ -10,6 +10,7 @@ import { TodayView } from "@/components/TodayView";
 import { HabitTrackerView } from "@/components/HabitTrackerView";
 import { TaskPlannerView } from "@/components/TaskPlannerView";
 import { ProjectsView } from "@/components/ProjectsView";
+import { MeetingsView } from "@/components/MeetingsView";
 import { ExpensesView } from "@/components/ExpensesView";
 import { DiaryView } from "@/components/DiaryView";
 import { VaultView } from "@/components/VaultView";
@@ -27,6 +28,7 @@ import {
   BookOpen,
   CalendarCheck2,
   ChevronDown,
+  ClipboardList,
   Cloud,
   CloudOff,
   Command,
@@ -93,6 +95,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     compactPrimary: true,
   },
   {
+    id: "meetings",
+    label: "Meetings",
+    description: "Church, College & Office MoM notes + PNG/PDF",
+    Icon: ClipboardList,
+  },
+  {
     id: "expenses",
     label: "Expenses",
     description: "INR spending log, budgets & CSV",
@@ -151,6 +159,7 @@ function AppShell() {
       tabParam === "habits" ||
       tabParam === "tasks" ||
       tabParam === "projects" ||
+      tabParam === "meetings" ||
       tabParam === "expenses" ||
       tabParam === "diary" ||
       tabParam === "vault" ||
@@ -450,6 +459,7 @@ function AppShell() {
               <TaskPlannerView onOpenSettings={() => selectTab("settings")} />
             )}
             {activeTab === "projects" && <ProjectsView />}
+            {activeTab === "meetings" && <MeetingsView />}
             {activeTab === "expenses" && <ExpensesView />}
             {activeTab === "diary" && <DiaryView />}
             {activeTab === "vault" && <VaultView />}

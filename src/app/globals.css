@@ -117,3 +117,24 @@ dialog::backdrop {
 .heatmap-scroll {
   scrollbar-width: thin;
 }
+
+@media print {
+  body {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #meeting-print-sheet,
+  #meeting-print-sheet * {
+    visibility: visible;
+  }
+  #meeting-print-sheet {
+    position: fixed;
+    inset: 0;
+    display: block !important;
+    padding: 16px;
+    background: var(--bg-canvas);
+  }
+}

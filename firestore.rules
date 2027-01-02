@@ -240,6 +240,54 @@ service cloud.firestore {
         && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
     }
 
+    function isValidMeetingSettings(d) {
+      return d.categories is list
+        && d.categories.size() >= 1
+        && d.categories.size() <= 40
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
+    function isValidMeeting(d) {
+      return d.title is string
+        && d.title.size() >= 1
+        && d.title.size() <= 160
+        && d.categoryId is string
+        && d.categoryId.size() >= 1
+        && d.categoryId.size() <= 64
+        && d.groupName is string
+        && d.groupName.size() <= 120
+        && isDateKey(d.date)
+        && (d.startTime == null || (d.startTime is string && d.startTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')))
+        && (d.endTime == null || (d.endTime is string && d.endTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')))
+        && d.location is string
+        && d.location.size() <= 140
+        && d.attendees is list
+        && d.attendees.size() <= 50
+        && d.agenda is string
+        && d.agenda.size() <= 4000
+        && d.minutes is string
+        && d.minutes.size() <= 25000
+        && d.decisions is list
+        && d.decisions.size() <= 50
+        && d.actionItems is list
+        && d.actionItems.size() <= 60
+        && d.tags is list
+        && d.tags.size() <= 15
+        && (d.projectId == null || (d.projectId is string && d.projectId.size() >= 1 && d.projectId.size() <= 128))
+        && (d.goalId == null || (d.goalId is string && d.goalId.size() >= 1 && d.goalId.size() <= 128))
+        && (d.calendarEventId == null || (d.calendarEventId is string && d.calendarEventId.size() >= 1 && d.calendarEventId.size() <= 200))
+        && d.archived is bool
+        && (d.archivedAt == null || isDateKey(d.archivedAt))
+        && !('file' in d)
+        && !('fileUrl' in d)
+        && !('attachment' in d)
+        && !('dataUrl' in d)
+        && isIsoString(d.createdAt)
+        && isIsoString(d.updatedAt)
+        && (!('schemaVersion' in d) || (d.schemaVersion is int && d.schemaVersion >= 1 && d.schemaVersion <= 2));
+    }
+
     function isValidAchievement(d) {
       return d.title is string
         && d.title.size() >= 1
@@ -407,6 +455,17 @@ service cloud.firestore {
       match /achievements/{achievementId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidAchievement(request.resource.data);
+      }
+
+      match /meetings/{meetingId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMeeting(request.resource.data);
+      }
+
+      match /meetingSettings/{settingId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && settingId == 'config' && isValidMeetingSettings(request.resource.data);
+        allow delete: if false;
       }
 
       match /calendarEvents/{eventId} {

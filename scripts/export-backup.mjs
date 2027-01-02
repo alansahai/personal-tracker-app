@@ -75,6 +75,8 @@ async function main() {
     expenseRecurrences,
     expenseSettingsDocs,
     achievements,
+    meetings,
+    meetingSettingsDocs,
     calendarEvents,
     restDays,
     yearSummaries,
@@ -91,6 +93,8 @@ async function main() {
     listAllDocs(firestoreBase, `users/${uid}/expenseRecurrences`, token),
     listAllDocs(firestoreBase, `users/${uid}/expenseSettings`, token),
     listAllDocs(firestoreBase, `users/${uid}/achievements`, token),
+    listAllDocs(firestoreBase, `users/${uid}/meetings`, token),
+    listAllDocs(firestoreBase, `users/${uid}/meetingSettings`, token),
     listAllDocs(firestoreBase, `users/${uid}/calendarEvents`, token),
     listAllDocs(firestoreBase, `users/${uid}/restDays`, token),
     listAllDocs(firestoreBase, `users/${uid}/yearSummaries`, token),
@@ -100,6 +104,7 @@ async function main() {
   ]);
 
   const expenseSettings = expenseSettingsDocs.find((d) => d.id === "config") || null;
+  const meetingSettings = meetingSettingsDocs.find((d) => d.id === "config") || null;
 
   const payload = {
     exportedAt: new Date().toISOString(),
@@ -117,6 +122,8 @@ async function main() {
     expenseRecurrences,
     expenseSettings,
     achievements,
+    meetings,
+    meetingSettings,
     calendarEvents,
     restDays,
     yearSummaries,
@@ -133,7 +140,7 @@ async function main() {
 
   console.log(`Backup saved: ${outPath}`);
   console.log(
-    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, projects: ${projects.length}, expenses: ${expenses.length}, expenseRecurrences: ${expenseRecurrences.length}, achievements: ${achievements.length}, calendarEvents: ${calendarEvents.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
+    `Counts -> profile: ${profile ? 1 : 0}, habits: ${habits.length}, habitLogs: ${habitLogs.length}, legacyLogs: ${logs.length}, tasks: ${tasks.length}, projects: ${projects.length}, expenses: ${expenses.length}, expenseRecurrences: ${expenseRecurrences.length}, achievements: ${achievements.length}, meetings: ${meetings.length}, calendarEvents: ${calendarEvents.length}, restDays: ${restDays.length}, yearSummaries: ${yearSummaries.length}, goals: ${goals.length}, weeklyReviews: ${weeklyReviews.length}, dayNotes: ${dayNotes.length}`
   );
 }
 

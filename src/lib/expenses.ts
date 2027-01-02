@@ -8,6 +8,7 @@ import {
   ExpenseSettings,
 } from "@/types/tracker";
 import { addCalendarDays, isValidDateKey, toLocalDateKey } from "./dates";
+import { createNamedCategory } from "./categories";
 
 export const DEFAULT_EXPENSE_CATEGORIES: ExpenseCategory[] = [
   { id: "food", name: "Food & Dining", budgetPaise: null },
@@ -40,40 +41,16 @@ export function createExpenseCategory(
   existingCategories: Pick<ExpenseCategory, "id" | "name" | "budgetPaise">[],
   budgetPaise: number | null = null
 ): { category: ExpenseCategory; isDuplicate: boolean } | null {
-  const clean = name.trim().slice(0, 50);
-  if (!clean) return null;
-
-  const existing = existingCategories.find(
-    (c) => c.name.trim().toLowerCase() === clean.toLowerCase()
+  return createNamedCategory<ExpenseCategory>(
+    name,
+    existingCategories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      budgetPaise: c.budgetPaise ?? null,
+    })),
+    "cat",
+    () => ({ budgetPaise })
   );
-  if (existing) {
-    return {
-      category: {
-        id: existing.id,
-        name: existing.name,
-        budgetPaise: existing.budgetPaise ?? null,
-      },
-      isDuplicate: true,
-    };
-  }
-
-  const slugBase = clean
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 32);
-  const baseId = slugBase || "cat";
-  const takenIds = new Set(existingCategories.map((c) => c.id));
-  let id = baseId;
-  let suffix = 2;
-  while (takenIds.has(id)) {
-    id = `${baseId}-${suffix++}`;
-  }
-
-  return {
-    category: { id, name: clean, budgetPaise },
-    isDuplicate: false,
-  };
 }
 
 /**

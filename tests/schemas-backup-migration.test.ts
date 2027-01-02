@@ -12,6 +12,8 @@ import {
   normalizeExpense,
   normalizeExpenseSettings,
   normalizeGoal,
+  normalizeMeetingNote,
+  normalizeMeetingSettings,
   normalizeProject,
   normalizeTask,
   normalizeWeeklyReview,
@@ -620,5 +622,30 @@ describe("schemas, migration dry run, CSV/JSON export, pagination & gitignore", 
     });
     expect(normCal?.htmlLink).toBeNull();
     expect(normCal?.status).toBe("confirmed");
+
+    const mCfg = normalizeMeetingSettings({});
+    expect(mCfg.categories.map((c) => c.id)).toContain("church");
+    const normMeeting = normalizeMeetingNote("m1", {
+      title: "Youth Choir Meeting",
+      categoryId: "church",
+      date: "2027-01-02",
+      startTime: "18:30",
+      attendees: ["Alan", "Alan", "Grace"],
+      decisions: ["Confirmed Saturday rehearsal"],
+      actionItems: [{ id: "a1", text: "Send song sheet", dueDate: "2027-01-04" }],
+      tags: ["Choir", "Youth", "choir"],
+    });
+    expect(normMeeting?.attendees).toEqual(["Alan", "Grace"]);
+    expect(normMeeting?.tags).toEqual(["choir", "youth"]);
+    expect(normMeeting?.actionItems[0]?.dueDate).toBe("2027-01-04");
+    expect(
+      backupFileSchema.safeParse({
+        exportedAt: "2027-01-02T10:00:00.000Z",
+        schemaVersion: 2,
+        projectId: "demo",
+        uid: "u1",
+        email: "alansahai123@gmail.com",
+      }).success
+    ).toBe(true);
   });
 });

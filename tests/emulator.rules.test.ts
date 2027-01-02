@@ -946,4 +946,120 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
     );
     await assertFails(getDoc(doc(db, "serverGcalChannels", "ch-1")));
   });
+
+  it("enforces Meeting Notes & MeetingSettings rules, allows owner delete, and blocks file uploads", async () => {
+    const db = ownerDb();
+    const mRef = doc(db, "users", OWNER_UID, "meetings", "meet-1");
+
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "meetingSettings", "config"), {
+        schemaVersion: 2,
+        categories: [
+          { id: "church", name: "Church" },
+          { id: "college", name: "College" },
+          { id: "office", name: "Office" },
+          { id: "youth-choir", name: "Youth Choir" },
+        ],
+        updatedAt: "2027-01-02T12:00:00.000Z",
+      })
+    );
+    await assertFails(
+      deleteDoc(doc(db, "users", OWNER_UID, "meetingSettings", "config"))
+    );
+
+    await assertSucceeds(
+      setDoc(mRef, {
+        schemaVersion: 2,
+        title: "Church Youth Plan",
+        categoryId: "youth-choir",
+        groupName: "Youth Ministry",
+        date: "2027-01-02",
+        startTime: "18:30",
+        endTime: "19:30",
+        location: "Fellowship Hall",
+        attendees: ["Alan", "Grace"],
+        agenda: "Plan January retreat",
+        minutes: "- Budget approved",
+        decisions: ["Book venue by Tuesday"],
+        actionItems: [
+          {
+            id: "a1",
+            text: "Call venue manager",
+            assignee: "Alan",
+            dueDate: "2027-01-05",
+            completed: false,
+            linkedTaskId: null,
+          },
+        ],
+        tags: ["retreat"],
+        projectId: null,
+        goalId: null,
+        calendarEventId: null,
+        archived: false,
+        archivedAt: null,
+        createdAt: "2027-01-02T12:00:00.000Z",
+        updatedAt: "2027-01-02T12:30:00.000Z",
+      })
+    );
+
+    // Invalid time format must be denied
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "meetings", "meet-bad-time"), {
+        schemaVersion: 2,
+        title: "Bad Time",
+        categoryId: "office",
+        groupName: "",
+        date: "2027-01-02",
+        startTime: "99:00",
+        endTime: null,
+        location: "",
+        attendees: [],
+        agenda: "",
+        minutes: "",
+        decisions: [],
+        actionItems: [],
+        tags: [],
+        projectId: null,
+        goalId: null,
+        calendarEventId: null,
+        archived: false,
+        archivedAt: null,
+        createdAt: "2027-01-02T12:00:00.000Z",
+        updatedAt: "2027-01-02T12:00:00.000Z",
+      })
+    );
+
+    // File upload keys explicitly rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "meetings", "meet-file"), {
+        schemaVersion: 2,
+        title: "Upload Attempt",
+        categoryId: "office",
+        groupName: "",
+        date: "2027-01-02",
+        startTime: null,
+        endTime: null,
+        location: "",
+        attendees: [],
+        agenda: "",
+        minutes: "",
+        decisions: [],
+        actionItems: [],
+        tags: [],
+        projectId: null,
+        goalId: null,
+        calendarEventId: null,
+        fileUrl: "https://example.com/file.pdf",
+        archived: false,
+        archivedAt: null,
+        createdAt: "2027-01-02T12:00:00.000Z",
+        updatedAt: "2027-01-02T12:00:00.000Z",
+      })
+    );
+
+    // Stranger denied read and delete; owner allowed real delete
+    await assertFails(getDoc(doc(strangerDb(), "users", OWNER_UID, "meetings", "meet-1")));
+    await assertFails(deleteDoc(doc(strangerDb(), "users", OWNER_UID, "meetings", "meet-1")));
+    await assertSucceeds(deleteDoc(mRef));
+  });
 });

@@ -20,6 +20,10 @@ import {
   HabitLog,
   HabitSchedule,
   LegacyDayLog,
+  MeetingActionItem,
+  MeetingCategory,
+  MeetingNote,
+  MeetingSettings,
   PlannerTask,
   Project,
   ProjectLink,
@@ -35,6 +39,7 @@ import {
 } from "@/types/tracker";
 import { isValidDateKey, toLocalDateKey } from "@/lib/dates";
 import { DEFAULT_EXPENSE_CATEGORIES } from "@/lib/expenses";
+import { DEFAULT_MEETING_CATEGORIES } from "@/lib/meetings";
 
 export const dateKeySchema = z
   .string()
@@ -211,6 +216,8 @@ export const backupFileSchema = z.object({
   expenseRecurrences: z.array(z.record(z.string(), z.unknown())).optional(),
   expenseSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   achievements: z.array(z.record(z.string(), z.unknown())).optional(),
+  meetings: z.array(z.record(z.string(), z.unknown())).optional(),
+  meetingSettings: z.record(z.string(), z.unknown()).nullable().optional(),
   calendarEvents: z.array(z.record(z.string(), z.unknown())).optional(),
   restDays: z.array(z.record(z.string(), z.unknown())).optional(),
   yearSummaries: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -1262,5 +1269,228 @@ export function normalizeGoogleCalendarStatus(
       typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
         ? raw.updatedAt.slice(0, 64)
         : nowIso,
+  };
+}
+
+export const timeStringSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time must be HH:MM");
+
+export const meetingCategorySchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(50),
+});
+
+export const meetingSettingsSchema = z.object({
+  schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+  categories: z.array(meetingCategorySchema).min(1).max(40),
+  updatedAt: z.string().min(10).max(64),
+});
+
+export const meetingActionItemSchema = z.object({
+  id: z.string().min(1).max(64),
+  text: z.string().trim().min(1).max(300),
+  assignee: z.string().max(80).default(""),
+  dueDate: dateKeySchema.nullable().default(null),
+  completed: z.boolean().default(false),
+  linkedTaskId: z.string().min(1).max(128).nullable().default(null),
+});
+
+export const meetingNoteSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
+    title: z.string().trim().min(1).max(160),
+    categoryId: z.string().trim().min(1).max(64),
+    groupName: z.string().max(120).default(""),
+    date: dateKeySchema,
+    startTime: timeStringSchema.nullable().default(null),
+    endTime: timeStringSchema.nullable().default(null),
+    location: z.string().max(140).default(""),
+    attendees: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
+    agenda: z.string().max(4000).default(""),
+    minutes: z.string().max(25000).default(""),
+    decisions: z.array(z.string().trim().min(1).max(300)).max(50).default([]),
+    actionItems: z.array(meetingActionItemSchema).max(60).default([]),
+    tags: z.array(z.string().trim().min(1).max(40)).max(15).default([]),
+    projectId: z.string().min(1).max(128).nullable().default(null),
+    goalId: z.string().min(1).max(128).nullable().default(null),
+    calendarEventId: z.string().min(1).max(200).nullable().default(null),
+    archived: z.boolean().default(false),
+    archivedAt: dateKeySchema.nullable().default(null),
+    createdAt: z.string().min(10).max(64),
+    updatedAt: z.string().min(10).max(64),
+  })
+  .strict();
+
+export function normalizeMeetingSettings(
+  raw: Record<string, unknown>
+): MeetingSettings {
+  const categories: MeetingCategory[] = Array.isArray(raw.categories)
+    ? raw.categories
+        .map((c) => meetingCategorySchema.safeParse(c))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+        .slice(0, 40)
+    : [];
+
+  return {
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    categories:
+      categories.length > 0
+        ? categories
+        : DEFAULT_MEETING_CATEGORIES.map((c) => ({ ...c })),
+    updatedAt:
+      typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+        ? raw.updatedAt.slice(0, 64)
+        : new Date().toISOString(),
+  };
+}
+
+export function normalizeMeetingNote(
+  id: string,
+  raw: Record<string, unknown>,
+  fallbackTodayKey = toLocalDateKey(new Date())
+): MeetingNote | null {
+  const title =
+    typeof raw.title === "string" && raw.title.trim()
+      ? raw.title.trim().slice(0, 160)
+      : "";
+  if (!title) return null;
+
+  const categoryId =
+    typeof raw.categoryId === "string" && raw.categoryId.trim()
+      ? raw.categoryId.trim().slice(0, 64)
+      : "other";
+  const date =
+    typeof raw.date === "string" && isValidDateKey(raw.date)
+      ? raw.date
+      : fallbackTodayKey;
+  const startTime =
+    typeof raw.startTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.startTime)
+      ? raw.startTime
+      : null;
+  const endTime =
+    typeof raw.endTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.endTime)
+      ? raw.endTime
+      : null;
+
+  const attendees = Array.isArray(raw.attendees)
+    ? Array.from(
+        new Set(
+          raw.attendees
+            .filter((a): a is string => typeof a === "string")
+            .map((a) => a.trim().slice(0, 80))
+            .filter(Boolean)
+        )
+      ).slice(0, 50)
+    : [];
+
+  const decisions = Array.isArray(raw.decisions)
+    ? raw.decisions
+        .filter((d): d is string => typeof d === "string")
+        .map((d) => d.trim().slice(0, 300))
+        .filter(Boolean)
+        .slice(0, 50)
+    : [];
+
+  const actionItems: MeetingActionItem[] = Array.isArray(raw.actionItems)
+    ? raw.actionItems
+        .map((item, idx) => {
+          if (!item || typeof item !== "object") return null;
+          const r = item as Record<string, unknown>;
+          const text =
+            typeof r.text === "string" ? r.text.trim().slice(0, 300) : "";
+          if (!text) return null;
+          return {
+            id:
+              typeof r.id === "string" && r.id.trim()
+                ? r.id.trim().slice(0, 64)
+                : `act_${idx + 1}`,
+            text,
+            assignee:
+              typeof r.assignee === "string"
+                ? r.assignee.trim().slice(0, 80)
+                : "",
+            dueDate:
+              typeof r.dueDate === "string" && isValidDateKey(r.dueDate)
+                ? r.dueDate
+                : null,
+            completed: Boolean(r.completed),
+            linkedTaskId:
+              typeof r.linkedTaskId === "string" && r.linkedTaskId.trim()
+                ? r.linkedTaskId.trim().slice(0, 128)
+                : null,
+          };
+        })
+        .filter((a): a is MeetingActionItem => a !== null)
+        .slice(0, 60)
+    : [];
+
+  const tags = Array.isArray(raw.tags)
+    ? Array.from(
+        new Set(
+          raw.tags
+            .filter((t): t is string => typeof t === "string")
+            .map((t) => t.trim().toLowerCase().slice(0, 40))
+            .filter(Boolean)
+        )
+      ).slice(0, 15)
+    : [];
+
+  const archived = Boolean(raw.archived);
+  const archivedAt = archived
+    ? typeof raw.archivedAt === "string" && isValidDateKey(raw.archivedAt)
+      ? raw.archivedAt
+      : fallbackTodayKey
+    : null;
+  const nowIso = new Date().toISOString();
+  const createdAt =
+    typeof raw.createdAt === "string" && raw.createdAt.length >= 10
+      ? raw.createdAt.slice(0, 64)
+      : nowIso;
+  const updatedAt =
+    typeof raw.updatedAt === "string" && raw.updatedAt.length >= 10
+      ? raw.updatedAt.slice(0, 64)
+      : createdAt;
+
+  return {
+    id,
+    schemaVersion:
+      typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
+    title,
+    categoryId,
+    groupName:
+      typeof raw.groupName === "string"
+        ? raw.groupName.trim().slice(0, 120)
+        : "",
+    date,
+    startTime,
+    endTime,
+    location:
+      typeof raw.location === "string" ? raw.location.trim().slice(0, 140) : "",
+    attendees,
+    agenda: typeof raw.agenda === "string" ? raw.agenda.slice(0, 4000) : "",
+    minutes: typeof raw.minutes === "string" ? raw.minutes.slice(0, 25000) : "",
+    decisions,
+    actionItems,
+    tags,
+    projectId:
+      typeof raw.projectId === "string" && raw.projectId.trim()
+        ? raw.projectId.trim().slice(0, 128)
+        : null,
+    goalId:
+      typeof raw.goalId === "string" && raw.goalId.trim()
+        ? raw.goalId.trim().slice(0, 128)
+        : null,
+    calendarEventId:
+      typeof raw.calendarEventId === "string" && raw.calendarEventId.trim()
+        ? raw.calendarEventId.trim().slice(0, 200)
+        : null,
+    archived,
+    archivedAt,
+    createdAt,
+    updatedAt,
   };
 }
