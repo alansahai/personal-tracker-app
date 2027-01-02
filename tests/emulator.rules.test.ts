@@ -458,6 +458,8 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       restoredExpenseRecurrences: 0,
       restoredExpenseSettings: false,
       restoredAchievements: 0,
+      restoredMeetings: 0,
+      restoredMeetingSettings: false,
       restoredCalendarEvents: 0,
       restoredRestDays: 0,
       restoredYearSummaries: 0,
