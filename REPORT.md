@@ -1,7 +1,7 @@
 # Engineering Report — Alan S · 2027 Personal Tracker & Personal OS Modules
 
-Branch: `feat/meetings-and-habit-polish` (branched from `main` `e3dcd6b`)  
-Status: Implementation, unit tests, lint, TypeScript check, production build, and live emulator browser QA complete; **no `git push`, branch merge, Vercel deployment, Firestore rules publish, or live Firebase write was executed.**
+Branch: `main` (local commits ahead of `origin/main`: `f479355` -> `9070fef`)  
+Status: Implementation, unit tests, lint, TypeScript check, production build, and live emulator browser QA complete; **no `git push`, Vercel deployment, Firestore rules publish, or live Firebase write was executed.**
 
 ---
 
@@ -64,7 +64,7 @@ All foundational Phase 1–4 architecture remains intact on this branch:
 - **App-UI PNG & Option-A PDF Export (`src/lib/meetingExport.ts`, `src/components/MeetingExportModal.tsx`, `src/app/globals.css`)**:
   - Live `App Dark` / `Clean Light` share card preview matching the active theme/palette with customizable header label and visibility checkboxes, zero-dependency 2x high-DPI `.png` download / Web Share API, zero-dependency multi-page `.pdf` binary generator (`DCTDecode`), `@media print` vector sheet, and Markdown copy.
 
-### Feature 6 — Two-Way Google Calendar Sync & Gmail/Gemini/Wallet Booking Events (`feat/meetings-and-habit-polish`)
+### Feature 6 — Two-Way Google Calendar Sync & Gmail/Gemini/Wallet Booking Events (`9070fef`)
 - **Two-Way Push to Google Calendar (`src/lib/gcal-server.ts`, `src/app/api/gcal/events/route.ts`, `src/app/api/gcal/task-sync/route.ts`, `src/context/TrackerContext.tsx`, `src/components/CalendarEventCreatorModal.tsx`, `src/components/TaskEditorModal.tsx`)**:
   - Upgraded OAuth scopes to `https://www.googleapis.com/auth/calendar.events` + `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and persisted `canWrite` in `users/{uid}/calendarMeta/googleCalendar`.
   - Added `<CalendarEventCreatorModal />` (accessible from both **Today** `+ Event` and **Planner** `+ Event / Birthday`) to create timed or all-day Google Calendar Events and annual recurring Birthdays (`RRULE:FREQ=YEARLY`, `extendedProperties.private.trackerKind: "birthday"`) directly on `"primary"` and mirror them immediately into `users/{uid}/calendarEvents`.
@@ -85,7 +85,7 @@ All foundational Phase 1–4 architecture remains intact on this branch:
 
 ---
 
-## 3. Latest Verification Results (`feat/meetings-and-habit-polish`)
+## 3. Latest Verification Results (`main` HEAD)
 
 - **Lint (`npm run lint`)**: Passed cleanly (`0` errors, `0` warnings).
 - **Type Check (`npm exec tsc -- --noEmit`)**: Passed cleanly (`0` errors).
@@ -109,16 +109,16 @@ All foundational Phase 1–4 architecture remains intact on this branch:
    - In Google Calendar on the web (**Settings -> Events from Gmail**), ensure *"Show events automatically created by Gmail in my calendar"* is enabled so ticket/booking emails from Gmail/Gemini/Wallet confirmations appear in Google Calendar and sync to the app.
 3. **Reconnect Google Calendar Once After Deploying**:
    - Open your live app -> **Settings -> Google Calendar Two-Way Sync** -> click **Reconnect Google Calendar** once so the OAuth refresh token upgrades from read-only (`calendar.readonly`) to two-way (`calendar.events`), enabling direct event, birthday, and Planner task pushes from the app.
-4. **Review Commits Before Merging to `main` / Pushing**:
+4. **Review Local Commits Before Pushing**:
    ```powershell
-   git log --oneline main..feat/meetings-and-habit-polish
+   git log --oneline origin/main..main
    ```
 
 ---
 
 ## 5. Production Deployment & Rollback Order
 
-Follow this exact sequence when deploying updates from `feat/meetings-and-habit-polish`:
+Follow this exact sequence when deploying updates from `main`:
 
 ### Pre-Flight & Safe Deployment Order
 1. **Run Local Rule Tests**: Run `npm run test:emulator` locally (`100%` pass required).
@@ -131,7 +131,7 @@ Follow this exact sequence when deploying updates from `feat/meetings-and-habit-
    - Freeze legacy `logs/` rule (`allow create, update, delete: if false;` on `users/{uid}/logs/{day}`), take Backup #2 (`node scripts/export-backup.mjs`), deploy app code so PWA service worker updates, run `node scripts/migrate-v1-to-v2.mjs` (dry-run), then `node scripts/migrate-v1-to-v2.mjs --apply`, and verify idempotency.
    - *(If your live database is already on `habitLogs/` V2, simply proceed with Backup #1 -> Deploy App -> Publish Rules.)*
 4. **Deploy App Code (`main` -> Vercel)**:
-   - Merge `feat/meetings-and-habit-polish` into `main` only after reviewing diff, push to GitHub, and verify Vercel deployment succeeds with live Firebase env vars (`NEXT_PUBLIC_USE_EMULATOR` **not** set to `true` in production).
+   - Review the local diff against `origin/main`, push `main` to GitHub, and verify Vercel deployment succeeds with live Firebase env vars (`NEXT_PUBLIC_USE_EMULATOR` **not** set to `true` in production).
 5. **Publish Updated `firestore.rules`**:
    ```powershell
    firebase deploy --only firestore:rules
