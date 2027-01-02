@@ -18,10 +18,19 @@ import {
   HEATMAP_LEVEL_DEFINITIONS,
   HEATMAP_THEMES,
 } from "@/lib/themes";
-import { MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
+import { Habit, MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
 import { DailyJournalEditor } from "./DailyJournalEditor";
-import { Calendar, CheckCircle2, MoonStar, Sparkles } from "lucide-react";
+import { HabitLogEditorModal } from "./HabitLogEditorModal";
+import {
+  Calendar,
+  CheckCircle2,
+  Edit3,
+  Minus,
+  MoonStar,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 
 const MONTHS = [
   "Jan",
@@ -52,10 +61,13 @@ export function ContributionHeatmap({
     restDaysByDate,
     dayNotes,
     toggleRestDay,
+    setHabitLogValue,
+    incrementHabitLogValue,
     profile,
     availableYears,
   } = useTracker();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [editingLogHabit, setEditingLogHabit] = useState<Habit | null>(null);
   const [hoveredInfo, setHoveredInfo] = useState<{
     dateKey: string;
     level: number;
@@ -360,14 +372,15 @@ export function ContributionHeatmap({
                 const status = entry
                   ? deriveHabitLogStatus(entry)
                   : { completed: false, stretched: false };
+                const currentVal = entry?.value ?? 0;
 
                 return (
                   <div
                     key={habit.id}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3"
+                    className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
                         <CheckCircle2
                           className={`h-4 w-4 shrink-0 ${
                             status.completed
@@ -385,6 +398,13 @@ export function ContributionHeatmap({
                           </span>
                         )}
                       </div>
+                      <p className="mt-1 pl-6 font-mono-num text-xs text-[var(--text-secondary)]">
+                        {habit.type === "boolean"
+                          ? status.completed
+                            ? "Status: Done"
+                            : "Status: Missed / Not Done"
+                          : `Logged: ${currentVal} / ${minSnap} ${habit.unit}`}
+                      </p>
                       {entry?.note && (
                         <p className="mt-1 pl-6 text-xs text-[var(--text-secondary)]">
                           Note: {entry.note}
@@ -392,28 +412,70 @@ export function ContributionHeatmap({
                       )}
                     </div>
 
-                    <div className="shrink-0 text-right font-mono-num text-xs">
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 pl-6 sm:pl-0">
                       {habit.type === "boolean" ? (
-                        <span
-                          className={
-                            status.completed
-                              ? "text-[var(--tone-green)]"
-                              : "text-[var(--text-secondary)]"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHabitLogValue(
+                              selectedDate,
+                              habit,
+                              status.completed ? 0 : 1,
+                              entry?.note || ""
+                            ).catch(() => {})
                           }
+                          className={`min-h-[32px] rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                            status.completed
+                              ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                              : "border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-emerald-500/50"
+                          }`}
                         >
-                          {status.completed ? "Done" : "Missed"}
-                        </span>
+                          {status.completed ? "Done" : "Mark Done"}
+                        </button>
                       ) : (
-                        <span
-                          className={
-                            status.completed
-                              ? "text-[var(--tone-green)]"
-                              : "text-[var(--text-secondary)]"
-                          }
-                        >
-                          {entry?.value ?? 0} / {minSnap} {habit.unit}
-                        </span>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setHabitLogValue(
+                                selectedDate,
+                                habit,
+                                Math.max(0, currentVal - 1),
+                                entry?.note
+                              ).catch(() => {})
+                            }
+                            disabled={currentVal <= 0}
+                            aria-label={`Decrease ${habit.title} on ${selectedDate} by 1`}
+                            className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-amber-500/50 hover:text-[var(--text-primary)] disabled:opacity-40"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              incrementHabitLogValue(
+                                selectedDate,
+                                habit,
+                                1
+                              ).catch(() => {})
+                            }
+                            aria-label={`Increase ${habit.title} on ${selectedDate} by 1`}
+                            className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--tone-green)] hover:border-emerald-500/50"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => setEditingLogHabit(habit)}
+                        aria-label={`Edit log for ${habit.title} on ${selectedDate}`}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:border-emerald-500/50 hover:text-[var(--text-primary)]"
+                      >
+                        <Edit3 className="h-3 w-3" />
+                        Edit
+                      </button>
                     </div>
                   </div>
                 );
@@ -429,6 +491,18 @@ export function ContributionHeatmap({
           </div>
         )}
       </ModalDialog>
+
+      <HabitLogEditorModal
+        habit={editingLogHabit}
+        dateKey={selectedDate || todayKey}
+        existingLog={
+          selectedDate && editingLogHabit
+            ? logsByDate[selectedDate]?.[editingLogHabit.id]
+            : undefined
+        }
+        onClose={() => setEditingLogHabit(null)}
+        onSave={async (dk, h, val, note) => setHabitLogValue(dk, h, val, note)}
+      />
     </section>
   );
 }

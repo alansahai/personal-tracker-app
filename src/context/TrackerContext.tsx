@@ -174,6 +174,7 @@ interface TrackerContextValue {
   ) => Promise<void>;
   updateHabit: (id: string, updates: Partial<Habit>) => Promise<void>;
   toggleArchiveHabit: (id: string, archived: boolean) => Promise<void>;
+  deleteHabit: (id: string) => Promise<void>;
   setHabitLogValue: (
     dateKey: string,
     habit: Habit,
@@ -1054,6 +1055,23 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     await runWrite(() =>
       updateDoc(doc(db, "users", user.uid, "habits", id), payload)
     );
+  };
+
+  const deleteHabit = async (id: string) => {
+    if (!user) return;
+    const snapshot = habits.find((h) => h.id === id);
+    await runWrite(() => deleteDoc(doc(db, "users", user.uid, "habits", id)));
+    if (snapshot) {
+      const { id: _ignored, ...rest } = snapshot;
+      void _ignored;
+      pushUndo({
+        label: `Deleted habit "${snapshot.title}"`,
+        undo: () =>
+          runWrite(() =>
+            setDoc(doc(db, "users", user.uid, "habits", id), rest)
+          ),
+      });
+    }
   };
 
   /**
@@ -2257,6 +2275,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         addHabit,
         updateHabit,
         toggleArchiveHabit,
+        deleteHabit,
         setHabitLogValue,
         incrementHabitLogValue,
         addTask,

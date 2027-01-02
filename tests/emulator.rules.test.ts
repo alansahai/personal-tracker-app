@@ -136,7 +136,7 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
     );
   });
 
-  it("denies habit deletion (recursive rule removed) and validates habit fields", async () => {
+  it("validates habit fields and restricts habit deletion to verified owner only", async () => {
     const db = ownerDb();
     const habitRef = doc(db, "users", OWNER_UID, "habits", "h1");
 
@@ -158,8 +158,13 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       })
     );
 
-    // Deleting a habit MUST be denied by Firestore rules
-    await assertFails(deleteDoc(habitRef));
+    // Non-owner / unverified deletion MUST fail
+    await assertFails(
+      deleteDoc(doc(strangerDb(), "users", OWNER_UID, "habits", "h1"))
+    );
+    await assertFails(
+      deleteDoc(doc(unverifiedOwnerDb(), "users", OWNER_UID, "habits", "h1"))
+    );
 
     // Invalid range: stretchTarget < minTarget must fail
     await assertFails(
@@ -179,6 +184,9 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
         updatedAt: "2027-01-01T00:00:00.000Z",
       })
     );
+
+    // Verified owner CAN permanently delete a habit from the overall Habits tracker
+    await assertSucceeds(deleteDoc(habitRef));
   });
 
   it("allows reading and updating existing V1 habits and tasks that lack new fields", async () => {

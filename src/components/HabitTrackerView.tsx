@@ -12,6 +12,7 @@ import { toLocalDateKey } from "@/lib/dates";
 import { Habit, HabitSchedule, HabitType } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
 import { PageBanner } from "./PageBanner";
+import { HabitLogEditorModal } from "./HabitLogEditorModal";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
   Archive,
@@ -21,11 +22,13 @@ import {
   CheckCircle2,
   Edit3,
   Flame,
+  Minus,
   Pin,
   Plus,
   ShieldAlert,
   Sparkles,
   Timer,
+  Trash2,
   Trophy,
 } from "lucide-react";
 
@@ -41,7 +44,9 @@ export function HabitTrackerView() {
     addHabit,
     updateHabit,
     toggleArchiveHabit,
+    deleteHabit,
     setHabitLogValue,
+    incrementHabitLogValue,
   } = useTracker();
 
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -66,10 +71,9 @@ export function HabitTrackerView() {
   const [saving, setSaving] = useState(false);
 
   const [archiveTarget, setArchiveTarget] = useState<Habit | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Habit | null>(null);
 
   const [logTarget, setLogTarget] = useState<Habit | null>(null);
-  const [logValue, setLogValue] = useState("0");
-  const [logNote, setLogNote] = useState("");
 
   const activeHabits = useMemo(
     () => habits.filter((h) => !h.archived),
@@ -168,29 +172,14 @@ export function HabitTrackerView() {
   };
 
   const openLogModal = (habit: Habit) => {
-    const existing = logsByDate[selectedDate]?.[habit.id];
     setLogTarget(habit);
-    setLogValue(String(existing?.value ?? habit.minTarget));
-    setLogNote(existing?.note ?? "");
-  };
-
-  const handleSaveLog = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!logTarget) return;
-    try {
-      const numeric = Math.max(0, Number(logValue) || 0);
-      await setHabitLogValue(selectedDate, logTarget, numeric, logNote.trim());
-      setLogTarget(null);
-    } catch {
-      // Global banner shows write failure
-    }
   };
 
   return (
     <div className="space-y-5">
       <PageBanner
         title={`Habits & Yearly Goals (${selectedYear})`}
-        subtitle="Commitments are protected—habits can be edited or archived, never deleted."
+        subtitle="Edit or log any date, archive to keep history, or delete unwanted habits permanently."
         icon={
           <CalendarCheck2 className="h-4 w-4 shrink-0 text-[var(--tone-green)]" />
         }
@@ -289,6 +278,14 @@ export function HabitTrackerView() {
                       >
                         <Archive className="h-3.5 w-3.5" />
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(habit)}
+                        aria-label={`Delete ${habit.title}`}
+                        className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--tone-rose)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
 
@@ -351,25 +348,36 @@ export function HabitTrackerView() {
                   </span>
 
                   {habit.type === "boolean" ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setHabitLogValue(
-                          selectedDate,
-                          habit,
-                          metMin ? 0 : 1,
-                          entry?.note || ""
-                        ).catch(() => {})
-                      }
-                      className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                        metMin
-                          ? "bg-emerald-600 text-white hover:bg-emerald-500"
-                          : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
-                      }`}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      {metMin ? "Logged" : "Mark Done"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHabitLogValue(
+                            selectedDate,
+                            habit,
+                            metMin ? 0 : 1,
+                            entry?.note || ""
+                          ).catch(() => {})
+                        }
+                        className={`flex min-h-[36px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+                          metMin
+                            ? "bg-emerald-600 text-white hover:bg-emerald-500"
+                            : "border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:border-emerald-500/50"
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {metMin ? "Logged" : "Mark Done"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openLogModal(habit)}
+                        aria-label={`Edit entry for ${habit.title}`}
+                        className="flex min-h-[36px] items-center gap-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:border-emerald-500/50 hover:text-[var(--text-primary)]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Edit
+                      </button>
+                    </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {habit.type === "duration" && (
@@ -390,6 +398,34 @@ export function HabitTrackerView() {
                           Focus
                         </button>
                       )}
+                      <button
+                        type="button"
+                        disabled={(entry?.value ?? 0) <= 0}
+                        onClick={() =>
+                          setHabitLogValue(
+                            selectedDate,
+                            habit,
+                            Math.max(0, (entry?.value ?? 0) - 1),
+                            entry?.note
+                          ).catch(() => {})
+                        }
+                        aria-label={`Subtract 1 ${habit.unit} from ${habit.title}`}
+                        className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1.5 text-[var(--text-secondary)] hover:border-amber-500/50 disabled:opacity-40"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          incrementHabitLogValue(selectedDate, habit, 1).catch(
+                            () => {}
+                          )
+                        }
+                        aria-label={`Add 1 ${habit.unit} to ${habit.title}`}
+                        className="min-h-[36px] min-w-[38px] rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 font-mono-num text-xs font-semibold hover:border-emerald-500/50"
+                      >
+                        +1
+                      </button>
                       <button
                         type="button"
                         onClick={() => openLogModal(habit)}
@@ -442,14 +478,24 @@ export function HabitTrackerView() {
                       History preserved
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => toggleArchiveHabit(h.id, false).catch(() => {})}
-                    className="flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-xs hover:border-emerald-500/40"
-                  >
-                    <ArchiveRestore className="h-3.5 w-3.5" />
-                    Restore
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleArchiveHabit(h.id, false).catch(() => {})}
+                      className="flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-xs hover:border-emerald-500/40"
+                    >
+                      <ArchiveRestore className="h-3.5 w-3.5" />
+                      Restore
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(h)}
+                      aria-label={`Delete ${h.title}`}
+                      className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-[var(--border-default)] p-1.5 text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-[var(--tone-rose)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -724,9 +770,10 @@ export function HabitTrackerView() {
             <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-[var(--tone-amber)]">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <p>
-                Habits cannot be deleted to protect your streak history.
-                Archiving hides <strong>{archiveTarget.title}</strong> from your
-                active list starting today while keeping all past logs intact.
+                Archiving keeps all past streak history for{" "}
+                <strong>{archiveTarget.title}</strong> intact starting today.
+                If you want it completely removed instead, use the Delete button
+                in Habits.
               </p>
             </div>
             <div className="flex justify-end gap-2">
@@ -758,72 +805,72 @@ export function HabitTrackerView() {
       </ModalDialog>
 
       <ModalDialog
-        open={logTarget !== null}
-        onClose={() => setLogTarget(null)}
-        title={logTarget ? `Log · ${logTarget.title}` : "Log Progress"}
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete Habit Permanently?"
+        maxWidthClass="max-w-md"
       >
-        {logTarget && (
-          <form onSubmit={handleSaveLog} className="space-y-4">
-            <p className="text-xs text-[var(--text-secondary)]">
-              Logging for{" "}
-              <strong className="font-mono-num">{selectedDate}</strong>
-            </p>
-            <div>
-              <label
-                htmlFor="habit-log-val"
-                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Amount ({logTarget.unit}) — Min {logTarget.minTarget}, Stretch{" "}
-                {logTarget.stretchTarget}
-              </label>
-              <input
-                id="habit-log-val"
-                type="number"
-                min={0}
-                step="any"
-                autoFocus
-                required
-                value={logValue}
-                onChange={(e) => setLogValue(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 font-mono-num text-base outline-none focus:border-emerald-500"
-              />
+        {deleteTarget && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-[var(--tone-rose)]">
+              <Trash2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+                Deleting <strong>{deleteTarget.title}</strong> removes this habit
+                from the overall tracker and your heatmap. You can click Undo right
+                afterwards, or archive it instead to keep your past history.
+              </p>
             </div>
-
-            <div>
-              <label
-                htmlFor="habit-log-note"
-                className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                Note (e.g. Book title, details)
-              </label>
-              <input
-                id="habit-log-note"
-                type="text"
-                value={logNote}
-                onChange={(e) => setLogNote(e.target.value)}
-                placeholder="e.g., Atomic Habits Ch. 2"
-                className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setLogTarget(null)}
-                className="rounded-xl border border-[var(--border-default)] px-4 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)]"
+                autoFocus
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-[38px] rounded-xl border border-[var(--border-default)] px-3.5 py-2 text-xs font-medium hover:bg-[var(--bg-subtle)]"
               >
                 Cancel
               </button>
+              {!deleteTarget.archived && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await toggleArchiveHabit(deleteTarget.id, true);
+                      setDeleteTarget(null);
+                    } catch {
+                      // Banner shows error
+                    }
+                  }}
+                  className="min-h-[38px] rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-[var(--tone-amber)] hover:bg-amber-500/20"
+                >
+                  Archive Instead
+                </button>
+              )}
               <button
-                type="submit"
-                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+                type="button"
+                onClick={async () => {
+                  try {
+                    await deleteHabit(deleteTarget.id);
+                    setDeleteTarget(null);
+                  } catch {
+                    // Banner shows error
+                  }
+                }}
+                className="min-h-[38px] rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-500"
               >
-                Save Entry
+                Delete Habit
               </button>
             </div>
-          </form>
+          </div>
         )}
       </ModalDialog>
+
+      <HabitLogEditorModal
+        habit={logTarget}
+        dateKey={selectedDate}
+        existingLog={logTarget ? logsByDate[selectedDate]?.[logTarget.id] : undefined}
+        onClose={() => setLogTarget(null)}
+        onSave={async (dk, h, val, note) => setHabitLogValue(dk, h, val, note)}
+      />
     </div>
   );
 }

@@ -199,6 +199,9 @@ export function DashboardView({
                   <div className="mb-1 flex justify-between font-mono-num text-[11px] text-[var(--text-secondary)]">
                     <span>
                       {yearly.completedDays} / {yearly.daysInYear} days
+                      {habit.type !== "boolean"
+                        ? ` · ${yearly.totalUnits} ${habit.unit}`
+                        : ""}
                     </span>
                     <span>{pct}%</span>
                   </div>

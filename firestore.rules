@@ -349,7 +349,7 @@ service cloud.firestore {
       match /habits/{habitId} {
         allow read: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidHabit(request.resource.data);
-        allow delete: if false;
+        allow delete: if isOwner(userId);
       }
 
       match /habitLogs/{logId} {
