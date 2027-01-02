@@ -198,6 +198,23 @@ export function DiaryView() {
     () => getMonthCalendarCells(calendarMonth),
     [calendarMonth]
   );
+  const calendarIndicatorsByDate = useMemo(() => {
+    const map = new Map<
+      string,
+      { hasBirthday: boolean; hasHoliday: boolean; hasEvent: boolean }
+    >();
+    for (const cellKey of calendarCells) {
+      if (!cellKey) continue;
+      const items = getCalendarEventsForDate(calendarEvents, cellKey);
+      if (items.length === 0) continue;
+      map.set(cellKey, {
+        hasBirthday: items.some((e) => e.isBirthday),
+        hasHoliday: items.some((e) => Boolean(e.isHoliday) && !e.isBirthday),
+        hasEvent: items.some((e) => !e.isBirthday && !e.isHoliday),
+      });
+    }
+    return map;
+  }, [calendarCells, calendarEvents]);
   const allTags = useMemo(() => collectDiaryTags(dayNotes), [dayNotes]);
   const listEntries = useMemo(
     () => filterDiaryEntries(dayNotes, { query: searchQuery, tag: tagFilter }),
@@ -306,6 +323,7 @@ export function DiaryView() {
                     return <span key={`empty-${idx}`} className="h-9" />;
                   }
                   const hasEntry = Boolean(dayNotes[cellKey]);
+                  const calInd = calendarIndicatorsByDate.get(cellKey);
                   const isSelected = cellKey === selectedDate;
                   const isToday = cellKey === todayKey;
                   const dayNum = Number(cellKey.slice(8));
@@ -321,6 +339,14 @@ export function DiaryView() {
                       onClick={() => selectDateSafe(cellKey)}
                       aria-label={`Diary ${cellKey}${
                         hasEntry ? ", has entry" : ""
+                      }${
+                        calInd
+                          ? calInd.hasBirthday
+                            ? ", birthday"
+                            : calInd.hasHoliday
+                            ? ", festival/holiday"
+                            : ", calendar event"
+                          : ""
                       }`}
                       aria-current={isSelected ? "date" : undefined}
                       className={`relative flex h-9 flex-col items-center justify-center rounded-lg border font-mono-num text-xs transition ${
@@ -332,12 +358,23 @@ export function DiaryView() {
                       } ${isToday && !isSelected ? "ring-1 ring-[var(--tone-sky)]" : ""}`}
                     >
                       <span className="leading-none">{dayNum}</span>
-                      {hasEntry && (
+                      {(hasEntry || calInd) && (
                         <span
                           aria-hidden="true"
-                          className="mt-0.5 text-[8px] leading-none"
+                          className="mt-0.5 flex items-center gap-0.5 text-[8px] leading-none"
                         >
-                          {moodEmoji || "•"}
+                          {hasEntry && <span>{moodEmoji || "•"}</span>}
+                          {calInd && (
+                            <span
+                              className={`inline-block h-1.5 w-1.5 rounded-full ${
+                                calInd.hasBirthday
+                                  ? "bg-[var(--tone-amber)]"
+                                  : calInd.hasHoliday
+                                  ? "bg-[var(--tone-green)]"
+                                  : "bg-[var(--tone-sky)]"
+                              }`}
+                            />
+                          )}
                         </span>
                       )}
                     </button>
@@ -821,7 +858,7 @@ export function DiaryView() {
                   return (
                     <>
                       <p className="text-xs font-semibold text-[var(--text-primary)]">
-                        Calendar &amp; Birthdays ({dayCalEvents.length})
+                        Calendar, Birthdays &amp; Festivals ({dayCalEvents.length})
                       </p>
                       {dayCalEvents.length === 0 ? (
                         <p className="text-xs text-[var(--text-secondary)]">
@@ -838,6 +875,8 @@ export function DiaryView() {
                                 <div className="flex min-w-0 items-center gap-1.5">
                                   {ev.isBirthday ? (
                                     <Cake className="h-3.5 w-3.5 shrink-0 text-[var(--tone-amber)]" />
+                                  ) : ev.isHoliday ? (
+                                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--tone-green)]" />
                                   ) : (
                                     <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--tone-sky)]" />
                                   )}

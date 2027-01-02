@@ -310,6 +310,7 @@ service cloud.firestore {
         && (d.startDateTime == null || isIsoString(d.startDateTime))
         && (d.endDateTime == null || isIsoString(d.endDateTime))
         && d.isBirthday is bool
+        && (!('isHoliday' in d) || d.isHoliday is bool)
         && d.status in ['confirmed', 'tentative']
         && (d.htmlLink == null || (d.htmlLink is string && d.htmlLink.size() <= 500 && d.htmlLink.matches('^https?://.*')))
         && isIsoString(d.updatedAt)

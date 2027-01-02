@@ -1112,6 +1112,7 @@ export const calendarEventSchema = z
     startDateTime: z.string().min(10).max(64).nullable().default(null),
     endDateTime: z.string().min(10).max(64).nullable().default(null),
     isBirthday: z.boolean().default(false),
+    isHoliday: z.boolean().default(false),
     status: calendarEventStatusSchema.default("confirmed"),
     htmlLink: z
       .string()
@@ -1202,6 +1203,10 @@ export function normalizeCalendarEvent(
         ? raw.endDateTime.slice(0, 64)
         : null,
     isBirthday: Boolean(raw.isBirthday),
+    isHoliday:
+      raw.isHoliday !== undefined
+        ? Boolean(raw.isHoliday)
+        : calendarId.toLowerCase().includes("#holiday@group"),
     status,
     htmlLink,
     updatedAt:

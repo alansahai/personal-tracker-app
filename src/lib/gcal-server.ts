@@ -5,9 +5,11 @@ import { NextRequest } from "next/server";
 import {
   DEFAULT_CALENDAR_TIMEZONE,
   GOOGLE_CONTACTS_BIRTHDAYS_CALENDAR_ID,
+  GOOGLE_INDIA_HOLIDAYS_CALENDAR_ID,
   RawGoogleCalendarEvent,
   createDefaultGoogleCalendarStatus,
   isBirthdayGoogleCalendar,
+  isHolidayGoogleCalendar,
   normalizeGoogleCalendarEvent,
 } from "./calendar-events";
 import { addCalendarDays, toDateKeyInTimeZone } from "./dates";
@@ -833,10 +835,9 @@ async function listRelevantCalendars(
   } while (pageToken);
 
   const relevant = all.filter((c) => {
-    const idLower = c.id.toLowerCase();
     if (c.primary) return true;
     if (isBirthdayGoogleCalendar(c.id, c.summary || "")) return true;
-    if (idLower.includes("#holiday@group")) return false;
+    if (isHolidayGoogleCalendar(c.id, c.summary || "")) return true;
     return c.selected !== false;
   });
 
@@ -863,6 +864,32 @@ async function listRelevantCalendars(
       }
     } catch {
       // Optional contacts birthday calendar not accessible
+    }
+  }
+
+  // Explicitly include Google's India Holidays / Festivals calendar if no holiday calendar is subscribed yet
+  const hasHolidays = relevant.some((c) =>
+    isHolidayGoogleCalendar(c.id, c.summary || "")
+  );
+  if (!hasHolidays) {
+    try {
+      const holRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+          GOOGLE_INDIA_HOLIDAYS_CALENDAR_ID
+        )}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (holRes.ok) {
+        const holCal = (await holRes.json()) as GoogleCalendarListItem;
+        relevant.push({
+          id: holCal.id || GOOGLE_INDIA_HOLIDAYS_CALENDAR_ID,
+          summary: holCal.summary || "Holidays in India",
+          timeZone: holCal.timeZone || DEFAULT_CALENDAR_TIMEZONE,
+          selected: true,
+        });
+      }
+    } catch {
+      // Optional public holiday calendar not accessible
     }
   }
 
@@ -964,8 +991,11 @@ async function ensureCalendarWatches(
   const renewalMarginMs = 48 * 3600 * 1000;
 
   for (const cal of calendars) {
-    // Google's generated Contacts/Birthdays calendar often rejects `events.watch`; syncs still happen alongside primary webhooks + cron/open sync
-    if (isBirthdayGoogleCalendar(cal.id, cal.summary || "")) {
+    // Google's generated Contacts/Birthdays & public Holiday calendars reject `events.watch`; syncs still run with primary webhooks + cron/open sync
+    if (
+      isBirthdayGoogleCalendar(cal.id, cal.summary || "") ||
+      isHolidayGoogleCalendar(cal.id, cal.summary || "")
+    ) {
       continue;
     }
     const current = existingByCal.get(cal.id);

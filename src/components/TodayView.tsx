@@ -475,7 +475,7 @@ export function TodayView({
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
               <h2 className="text-sm font-semibold">
-                Today&apos;s Calendar &amp; Birthdays ({todayCalendarEvents.length})
+                Today&apos;s Calendar, Birthdays &amp; Festivals ({todayCalendarEvents.length})
               </h2>
             </div>
             <div className="flex items-center gap-2">
@@ -495,7 +495,7 @@ export function TodayView({
                 onClick={() => onNavigate("tasks")}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tone-sky)] hover:underline"
               >
-                Upcoming
+                All Dates
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -503,7 +503,7 @@ export function TodayView({
 
           {todayCalendarEvents.length === 0 ? (
             <p className="rounded-xl border border-dashed border-[var(--border-default)] px-4 py-4 text-center text-xs text-[var(--text-secondary)]">
-              No Google Calendar events or birthdays scheduled for today.
+              No Google Calendar events, birthdays, or festivals scheduled for today.
             </p>
           ) : (
             <div className="space-y-2">
@@ -516,6 +516,10 @@ export function TodayView({
                     {ev.isBirthday ? (
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[var(--tone-amber)]">
                         <Cake className="h-4 w-4" />
+                      </span>
+                    ) : ev.isHoliday ? (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-[var(--tone-green)]">
+                        <Sparkles className="h-4 w-4" />
                       </span>
                     ) : (
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-[var(--tone-sky)]">

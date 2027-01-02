@@ -23,6 +23,7 @@ import {
   ChevronUp,
   Clock,
   ExternalLink,
+  Sparkles,
 } from "lucide-react";
 
 export function NotificationBar({
@@ -44,7 +45,12 @@ export function NotificationBar({
 
   const todayCalendarEvents = getCalendarEventsForDate(calendarEvents, todayKey);
   const todayBirthdays = todayCalendarEvents.filter((e) => e.isBirthday);
-  const todayOtherEvents = todayCalendarEvents.filter((e) => !e.isBirthday);
+  const todayHolidays = todayCalendarEvents.filter(
+    (e) => !e.isBirthday && Boolean(e.isHoliday)
+  );
+  const todayOtherEvents = todayCalendarEvents.filter(
+    (e) => !e.isBirthday && !e.isHoliday
+  );
 
   if (urgentTasks.length === 0 && todayCalendarEvents.length === 0) return null;
 
@@ -79,6 +85,8 @@ export function NotificationBar({
               <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--tone-rose)]" />
             ) : !hasUrgentTasks && todayBirthdays.length > 0 ? (
               <Cake className="h-4 w-4 shrink-0 text-[var(--tone-amber)]" />
+            ) : !hasUrgentTasks && todayHolidays.length > 0 ? (
+              <Sparkles className="h-4 w-4 shrink-0 text-[var(--tone-green)]" />
             ) : !hasUrgentTasks ? (
               <Calendar className="h-4 w-4 shrink-0 text-[var(--tone-sky)]" />
             ) : (
@@ -109,6 +117,13 @@ export function NotificationBar({
                 <span className="text-[var(--tone-amber)]">
                   {todayBirthdays.length} birthday
                   {todayBirthdays.length > 1 ? "s" : ""} today
+                  {todayHolidays.length + todayOtherEvents.length > 0 ? " · " : ""}
+                </span>
+              )}
+              {todayHolidays.length > 0 && (
+                <span className="text-[var(--tone-green)]">
+                  {todayHolidays.length} festival
+                  {todayHolidays.length > 1 ? "s" : ""} today
                   {todayOtherEvents.length > 0 ? " · " : ""}
                 </span>
               )}
@@ -157,6 +172,8 @@ export function NotificationBar({
                 <div className="flex min-w-0 items-center gap-2">
                   {ev.isBirthday ? (
                     <Cake className="h-3.5 w-3.5 shrink-0 text-[var(--tone-amber)]" />
+                  ) : ev.isHoliday ? (
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--tone-green)]" />
                   ) : (
                     <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--tone-sky)]" />
                   )}

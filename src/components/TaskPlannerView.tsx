@@ -20,7 +20,10 @@ import { generateTasksIcs } from "@/lib/ics";
 import { triggerFileDownload } from "@/lib/download";
 import {
   formatCalendarEventTimeRange,
+  getCalendarEventsForDate,
+  getCalendarEventsInMonth,
   getUpcomingCalendarEvents,
+  sortCalendarEvents,
 } from "@/lib/calendar-events";
 import {
   AlarmClock,
@@ -38,9 +41,14 @@ import {
   Plus,
   RefreshCw,
   Repeat,
+  Search,
+  Sparkles,
   Timer,
   Trash2,
 } from "lucide-react";
+
+type CalendarRangeMode = "14d" | "30d" | "month" | "year" | "past" | "date";
+type CalendarTypeFilter = "all" | "events" | "birthdays" | "holidays";
 
 export function TaskPlannerView() {
   const {
@@ -63,10 +71,64 @@ export function TaskPlannerView() {
   const [defaultReminder, setDefaultReminder] = useState(false);
 
   const todayKey = toLocalDateKey(new Date());
-  const upcomingCalendarEvents = useMemo(
-    () => getUpcomingCalendarEvents(calendarEvents, todayKey, 14),
-    [calendarEvents, todayKey]
-  );
+  const [calRange, setCalRange] = useState<CalendarRangeMode>("14d");
+  const [calMonth, setCalMonth] = useState(() => todayKey.slice(0, 7));
+  const [calDate, setCalDate] = useState(() => todayKey);
+  const [calType, setCalType] = useState<CalendarTypeFilter>("all");
+  const [calQuery, setCalQuery] = useState("");
+
+  const rangedCalendarEvents = useMemo(() => {
+    switch (calRange) {
+      case "14d":
+        return getUpcomingCalendarEvents(calendarEvents, todayKey, 14);
+      case "30d":
+        return getUpcomingCalendarEvents(calendarEvents, todayKey, 30);
+      case "month":
+        return getCalendarEventsInMonth(calendarEvents, calMonth);
+      case "year":
+        return getUpcomingCalendarEvents(calendarEvents, todayKey, 365);
+      case "past":
+        return sortCalendarEvents(
+          calendarEvents.filter((e) => e.endDate < todayKey)
+        ).reverse();
+      case "date":
+        return getCalendarEventsForDate(calendarEvents, calDate || todayKey);
+    }
+  }, [calendarEvents, calRange, todayKey, calMonth, calDate]);
+
+  const calendarCounts = useMemo(() => {
+    let birthdays = 0;
+    let holidays = 0;
+    let regular = 0;
+    for (const ev of rangedCalendarEvents) {
+      if (ev.isBirthday) birthdays++;
+      else if (ev.isHoliday) holidays++;
+      else regular++;
+    }
+    return {
+      all: rangedCalendarEvents.length,
+      events: regular,
+      birthdays,
+      holidays,
+    };
+  }, [rangedCalendarEvents]);
+
+  const filteredCalendarEvents = useMemo(() => {
+    const q = calQuery.trim().toLowerCase();
+    return rangedCalendarEvents.filter((ev) => {
+      if (calType === "birthdays" && !ev.isBirthday) return false;
+      if (calType === "holidays" && (!ev.isHoliday || ev.isBirthday))
+        return false;
+      if (calType === "events" && (ev.isBirthday || ev.isHoliday))
+        return false;
+      if (!q) return true;
+      return (
+        ev.title.toLowerCase().includes(q) ||
+        ev.calendarName.toLowerCase().includes(q) ||
+        ev.location.toLowerCase().includes(q)
+      );
+    });
+  }, [rangedCalendarEvents, calType, calQuery]);
 
   const projectNamesById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -467,14 +529,20 @@ export function TaskPlannerView() {
         </div>
       )}
 
-      {/* Upcoming Google Calendar Events & Birthdays */}
+      {/* Google Calendar Events, Birthdays & Festivals Browser (-60d to +365d) */}
       <section className="space-y-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
-            <h2 className="text-sm font-semibold">
-              Google Calendar &amp; Birthdays (Next 14 Days)
-            </h2>
+          <div>
+            <div className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
+              <h2 className="text-sm font-semibold">
+                Google Calendar, Birthdays &amp; Festivals
+              </h2>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              Synced window: 60 days past to 365 days ahead ({calendarEvents.length}{" "}
+              total synced)
+            </p>
           </div>
           {googleCalendarStatus.connected && (
             <button
@@ -491,21 +559,136 @@ export function TaskPlannerView() {
           )}
         </div>
 
-        {!googleCalendarStatus.connected && upcomingCalendarEvents.length === 0 ? (
+        {(googleCalendarStatus.connected || calendarEvents.length > 0) && (
+          <div className="space-y-2.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
+            {/* Horizon / Date Picker + Search */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "14d", label: "Next 14d" },
+                    { id: "30d", label: "Next 30d" },
+                    { id: "month", label: "Month" },
+                    { id: "year", label: "Next 12m" },
+                    { id: "past", label: "Past 60d" },
+                    { id: "date", label: "Pick Date" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCalRange(opt.id)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      calRange === opt.id
+                        ? "border-sky-500/50 bg-sky-500/15 text-[var(--tone-sky)]"
+                        : "border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative min-w-0 sm:w-56">
+                <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                <input
+                  type="text"
+                  aria-label="Search synced calendar events"
+                  value={calQuery}
+                  onChange={(e) => setCalQuery(e.target.value)}
+                  placeholder="Search festival, event..."
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-2.5 text-xs outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            {calRange === "month" && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="planner-cal-month"
+                  className="text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Select month:
+                </label>
+                <input
+                  id="planner-cal-month"
+                  type="month"
+                  value={calMonth}
+                  onChange={(e) =>
+                    setCalMonth(e.target.value || todayKey.slice(0, 7))
+                  }
+                  className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-num text-xs"
+                />
+              </div>
+            )}
+
+            {calRange === "date" && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="planner-cal-date"
+                  className="text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  Select date:
+                </label>
+                <input
+                  id="planner-cal-date"
+                  type="date"
+                  value={calDate}
+                  onChange={(e) => setCalDate(e.target.value || todayKey)}
+                  className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono-num text-xs"
+                />
+              </div>
+            )}
+
+            {/* Type filter pills */}
+            <div className="flex flex-wrap gap-1.5 border-t border-[var(--border-muted)] pt-2">
+              {(
+                [
+                  { id: "all", label: `All (${calendarCounts.all})` },
+                  { id: "events", label: `Events (${calendarCounts.events})` },
+                  {
+                    id: "birthdays",
+                    label: `Birthdays (${calendarCounts.birthdays})`,
+                  },
+                  {
+                    id: "holidays",
+                    label: `Festivals / Holidays (${calendarCounts.holidays})`,
+                  },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setCalType(pill.id)}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    calType === pill.id
+                      ? "bg-emerald-500/15 text-[var(--tone-green)] ring-1 ring-emerald-500/40"
+                      : "bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!googleCalendarStatus.connected && calendarEvents.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 py-4 text-center text-xs text-[var(--text-secondary)]">
             Connect Google Calendar in{" "}
             <span className="font-semibold text-[var(--text-primary)]">
               Settings -&gt; Google Calendar Live Sync
             </span>{" "}
-            to automatically stream events and birthdays here in real time.
+            to automatically stream events, birthdays, and Indian festivals here
+            in real time.
           </p>
-        ) : upcomingCalendarEvents.length === 0 ? (
+        ) : filteredCalendarEvents.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 py-4 text-center text-xs text-[var(--text-secondary)]">
-            No upcoming Google Calendar events or birthdays in the next 14 days.
+            No matching calendar events, birthdays, or festivals for this filter.
           </p>
         ) : (
-          <div className="space-y-2">
-            {upcomingCalendarEvents.map((ev) => (
+          <div className="max-h-[420px] space-y-2 overflow-y-auto pr-0.5">
+            {filteredCalendarEvents.map((ev) => (
               <div
                 key={ev.id}
                 className="flex flex-col gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
@@ -514,6 +697,10 @@ export function TaskPlannerView() {
                   {ev.isBirthday ? (
                     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[var(--tone-amber)]">
                       <Cake className="h-4 w-4" />
+                    </span>
+                  ) : ev.isHoliday ? (
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-[var(--tone-green)]">
+                      <Sparkles className="h-4 w-4" />
                     </span>
                   ) : (
                     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-[var(--tone-sky)]">
@@ -526,6 +713,11 @@ export function TaskPlannerView() {
                       {ev.isBirthday && (
                         <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
                           Birthday
+                        </span>
+                      )}
+                      {ev.isHoliday && !ev.isBirthday && (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-green)]">
+                          Festival / Holiday
                         </span>
                       )}
                       <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">

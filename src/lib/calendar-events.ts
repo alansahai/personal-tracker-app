@@ -11,6 +11,8 @@ import {
 
 export const GOOGLE_CONTACTS_BIRTHDAYS_CALENDAR_ID =
   "#contacts@group.v.calendar.google.com";
+export const GOOGLE_INDIA_HOLIDAYS_CALENDAR_ID =
+  "en.indian#holiday@group.v.calendar.google.com";
 export const DEFAULT_CALENDAR_TIMEZONE = "Asia/Kolkata";
 
 export interface RawGoogleCalendarEvent {
@@ -114,6 +116,20 @@ export function isBirthdayGoogleCalendar(
   );
 }
 
+export function isHolidayGoogleCalendar(
+  calendarId: string,
+  calendarSummary = ""
+): boolean {
+  const idLower = calendarId.toLowerCase();
+  const sumLower = calendarSummary.toLowerCase();
+  return (
+    idLower.includes("#holiday@group.v.calendar.google.com") ||
+    idLower.includes("#holiday@group") ||
+    sumLower.includes("holiday") ||
+    sumLower.includes("festival")
+  );
+}
+
 /**
  * Converts a raw Google Calendar API v3 event instance (`singleEvents=true`) into
  * the app's normalized `CalendarEvent` schema with inclusive `YYYY-MM-DD` date bounds.
@@ -130,6 +146,8 @@ export function normalizeGoogleCalendarEvent(
   }
 
   const isBirthday = isBirthdayGoogleCalendar(calendarId, calendarName, raw);
+  const isHoliday =
+    !isBirthday && isHolidayGoogleCalendar(calendarId, calendarName);
   const titleRaw = (raw.summary || "").trim();
   const title = (
     titleRaw || (isBirthday ? "Birthday" : "(Untitled Event)")
@@ -187,6 +205,7 @@ export function normalizeGoogleCalendarEvent(
     startDateTime,
     endDateTime,
     isBirthday,
+    isHoliday,
     status: raw.status === "tentative" ? "tentative" : "confirmed",
     htmlLink: sanitizeSafeHttpUrl(raw.htmlLink),
     updatedAt:
@@ -203,6 +222,9 @@ export function sortCalendarEvents(events: CalendarEvent[]): CalendarEvent[] {
     }
     if (a.isBirthday !== b.isBirthday) {
       return a.isBirthday ? -1 : 1;
+    }
+    if (Boolean(a.isHoliday) !== Boolean(b.isHoliday)) {
+      return a.isHoliday ? -1 : 1;
     }
     if (a.allDay !== b.allDay) {
       return a.allDay ? -1 : 1;
@@ -223,6 +245,9 @@ export function getCalendarEventsForDate(
     .sort((a, b) => {
       if (a.isBirthday !== b.isBirthday) {
         return a.isBirthday ? -1 : 1;
+      }
+      if (Boolean(a.isHoliday) !== Boolean(b.isHoliday)) {
+        return a.isHoliday ? -1 : 1;
       }
       if (a.allDay !== b.allDay) {
         return a.allDay ? -1 : 1;
@@ -248,10 +273,28 @@ export function getUpcomingCalendarEvents(
   );
 }
 
+export function getCalendarEventsInMonth(
+  events: CalendarEvent[],
+  monthKey: string // YYYY-MM
+): CalendarEvent[] {
+  const [y, m] = monthKey.split("-").map(Number);
+  if (!y || !m) return [];
+  const monthStart = `${monthKey}-01`;
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const monthEnd = `${monthKey}-${String(lastDay).padStart(2, "0")}`;
+  return sortCalendarEvents(
+    events.filter((e) => e.endDate >= monthStart && e.startDate <= monthEnd)
+  );
+}
+
 export function formatCalendarEventTimeRange(
-  ev: Pick<CalendarEvent, "allDay" | "startDateTime" | "endDateTime" | "isBirthday">
+  ev: Pick<
+    CalendarEvent,
+    "allDay" | "startDateTime" | "endDateTime" | "isBirthday" | "isHoliday"
+  >
 ): string {
   if (ev.isBirthday) return "Birthday · All day";
+  if (ev.isHoliday && ev.allDay) return "Festival / Holiday · All day";
   if (ev.allDay || !ev.startDateTime) return "All day";
 
   const fmt = new Intl.DateTimeFormat("en-IN", {

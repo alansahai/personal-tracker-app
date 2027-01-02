@@ -3,7 +3,9 @@ import {
   buildCalendarEventDocId,
   formatCalendarEventTimeRange,
   getCalendarEventsForDate,
+  getCalendarEventsInMonth,
   getUpcomingCalendarEvents,
+  isHolidayGoogleCalendar,
   normalizeGoogleCalendarEvent,
 } from "@/lib/calendar-events";
 
@@ -146,5 +148,44 @@ describe("Google Calendar event & birthday normalization", () => {
     );
     // Multi-day event ending on Jan 11 is still active on Jan 11; single-day Jan 10 events excluded
     expect(upcoming.map((e) => e.id)).toEqual([multiDay.id]);
+  });
+
+  it("detects festival/holiday calendars, formats labels cleanly, and filters arbitrary months", () => {
+    expect(
+      isHolidayGoogleCalendar(
+        "en.indian#holiday@group.v.calendar.google.com",
+        "Holidays in India"
+      )
+    ).toBe(true);
+
+    const pongal = normalizeGoogleCalendarEvent(
+      {
+        id: "hol_pongal",
+        summary: "Pongal / Makar Sankranti",
+        start: { date: "2027-01-14" },
+        end: { date: "2027-01-15" },
+      },
+      "en.indian#holiday@group.v.calendar.google.com",
+      "Holidays in India"
+    );
+    expect(pongal?.isHoliday).toBe(true);
+    expect(pongal?.isBirthday).toBe(false);
+    expect(formatCalendarEventTimeRange(pongal!)).toBe(
+      "Festival / Holiday · All day"
+    );
+
+    const diwali = normalizeGoogleCalendarEvent(
+      {
+        id: "hol_diwali",
+        summary: "Diwali",
+        start: { date: "2027-10-29" },
+        end: { date: "2027-10-30" },
+      },
+      "en.indian#holiday@group.v.calendar.google.com",
+      "Holidays in India"
+    )!;
+
+    const octEvents = getCalendarEventsInMonth([pongal!, diwali], "2027-10");
+    expect(octEvents.map((e) => e.id)).toEqual([diwali.id]);
   });
 });

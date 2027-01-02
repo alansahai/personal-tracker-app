@@ -501,12 +501,12 @@ export function SettingsView() {
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
-              Google Calendar Live Sync (Events &amp; Birthdays)
+              Google Calendar Live Sync (Events, Birthdays &amp; Festivals)
             </h2>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Streams your primary, secondary, and Contacts Birthdays calendars
-              into Today, Planner, Diary, and Notification alerts via push
-              webhooks + periodic refresh.
+              Streams your primary, secondary, Contacts Birthdays, and
+              Holidays/Festivals calendars into Today, Planner, Diary, and
+              Notification alerts via push webhooks + periodic refresh.
             </p>
           </div>
           <span

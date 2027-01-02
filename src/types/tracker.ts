@@ -310,6 +310,7 @@ export interface CalendarEvent {
   startDateTime: string | null;
   endDateTime: string | null;
   isBirthday: boolean;
+  isHoliday?: boolean;
   status: CalendarEventStatus;
   htmlLink: string | null;
   updatedAt: string;
