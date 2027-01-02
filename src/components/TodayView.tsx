@@ -21,6 +21,7 @@ import {
 import { AppTabId, Habit, MAX_REST_DAYS_PER_MONTH } from "@/types/tracker";
 import { DailyJournalEditor } from "./DailyJournalEditor";
 import { HabitLogEditorModal } from "./HabitLogEditorModal";
+import { CalendarEventCreatorModal } from "./CalendarEventCreatorModal";
 import { startFocusSession } from "./FocusTimerBanner";
 import {
   AlarmClock,
@@ -32,8 +33,10 @@ import {
   CheckCircle2,
   Edit3,
   ExternalLink,
+  Mail,
   Minus,
   MoonStar,
+  Plus,
   RefreshCw,
   Sparkles,
   SunMedium,
@@ -125,6 +128,7 @@ export function TodayView({
   );
 
   const [loggingHabit, setLoggingHabit] = useState<Habit | null>(null);
+  const [eventModalOpen, setEventModalOpen] = useState(false);
 
   // SVG Ring math
   const radius = 38;
@@ -479,18 +483,30 @@ export function TodayView({
                 Today&apos;s Calendar, Birthdays &amp; Festivals ({todayCalendarEvents.length})
               </h2>
             </div>
-            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
-              <button
-                type="button"
-                disabled={calendarSyncing}
-                onClick={() => syncGoogleCalendar(false).catch(() => {})}
-                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`h-3 w-3 ${calendarSyncing ? "animate-spin" : ""}`}
-                />
-                {calendarSyncing ? "Syncing..." : "Sync"}
-              </button>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEventModalOpen(true)}
+                  className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-[var(--tone-sky)] hover:bg-sky-500/20"
+                >
+                  <Plus className="h-3 w-3" />
+                  Event
+                </button>
+                {googleCalendarStatus.connected && (
+                  <button
+                    type="button"
+                    disabled={calendarSyncing}
+                    onClick={() => syncGoogleCalendar(false).catch(() => {})}
+                    className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${calendarSyncing ? "animate-spin" : ""}`}
+                    />
+                    {calendarSyncing ? "Syncing..." : "Sync"}
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => onNavigate("tasks")}
@@ -518,6 +534,10 @@ export function TodayView({
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[var(--tone-amber)]">
                         <Cake className="h-4 w-4" />
                       </span>
+                    ) : ev.isFromGmail ? (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[var(--tone-amber)]">
+                        <Mail className="h-4 w-4" />
+                      </span>
                     ) : ev.isHoliday ? (
                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-[var(--tone-green)]">
                         <Sparkles className="h-4 w-4" />
@@ -528,9 +548,21 @@ export function TodayView({
                       </span>
                     )}
                     <div className="min-w-0">
-                      <p className="truncate font-semibold text-[var(--text-primary)]">
-                        {ev.title}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate font-semibold text-[var(--text-primary)]">
+                          {ev.title}
+                        </p>
+                        {ev.isFromGmail && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
+                            From Gmail / Ticket
+                          </span>
+                        )}
+                        {typeof ev.reminderMinutes === "number" && (
+                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-[var(--tone-amber)]">
+                            {ev.reminderMinutes}m reminder
+                          </span>
+                        )}
+                      </div>
                       <p className="truncate text-[11px] text-[var(--text-secondary)]">
                         {formatCalendarEventTimeRange(ev)} · {ev.calendarName}
                         {ev.location ? ` · ${ev.location}` : ""}
@@ -563,6 +595,12 @@ export function TodayView({
         existingLog={loggingHabit ? todayEntries[loggingHabit.id] : undefined}
         onClose={() => setLoggingHabit(null)}
         onSave={async (dk, h, val, note) => setHabitLogValue(dk, h, val, note)}
+      />
+
+      <CalendarEventCreatorModal
+        open={eventModalOpen}
+        onClose={() => setEventModalOpen(false)}
+        onOpenSettings={() => onNavigate("settings")}
       />
     </div>
   );

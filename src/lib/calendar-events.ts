@@ -24,6 +24,19 @@ export interface RawGoogleCalendarEvent {
   htmlLink?: string;
   eventType?: string;
   updated?: string;
+  organizer?: {
+    email?: string;
+    displayName?: string;
+    self?: boolean;
+  };
+  reminders?: {
+    useDefault?: boolean;
+    overrides?: Array<{ method?: string; minutes?: number }>;
+  };
+  extendedProperties?: {
+    private?: Record<string, string>;
+    shared?: Record<string, string>;
+  };
   start?: {
     date?: string;
     dateTime?: string;
@@ -42,6 +55,7 @@ export function createDefaultGoogleCalendarStatus(
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     connected: false,
+    canWrite: false,
     email: null,
     lastSyncedAt: null,
     lastSyncError: null,
@@ -112,8 +126,33 @@ export function isBirthdayGoogleCalendar(
     idLower.includes("#contacts@group.v.calendar.google.com") ||
     idLower.includes("addressbook#contacts@") ||
     ev?.eventType === "birthday" ||
+    ev?.extendedProperties?.private?.trackerKind === "birthday" ||
     sumLower.includes("birthday")
   );
+}
+
+export function isGmailGoogleEvent(ev?: RawGoogleCalendarEvent): boolean {
+  if (!ev) return false;
+  if (ev.eventType === "fromGmail") return true;
+  if (ev.extendedProperties?.private?.trackerKind === "gmail") return true;
+  return false;
+}
+
+export function extractReminderMinutes(ev?: RawGoogleCalendarEvent): number | null {
+  const overrides = ev?.reminders?.overrides;
+  if (!Array.isArray(overrides) || overrides.length === 0) return null;
+  const isValidOverride = (o: { method?: string; minutes?: number }) =>
+    typeof o?.minutes === "number" &&
+    Number.isInteger(o.minutes) &&
+    o.minutes >= 0 &&
+    o.minutes <= 40320;
+  // Prefer popup notification lead time over email-only reminders when both exist.
+  const popup = overrides.find(
+    (o) => o?.method === "popup" && isValidOverride(o)
+  );
+  if (popup) return popup.minutes as number;
+  const fallback = overrides.find(isValidOverride);
+  return fallback ? (fallback.minutes as number) : null;
 }
 
 export function isHolidayGoogleCalendar(
@@ -146,6 +185,7 @@ export function normalizeGoogleCalendarEvent(
   }
 
   const isBirthday = isBirthdayGoogleCalendar(calendarId, calendarName, raw);
+  const isFromGmail = isGmailGoogleEvent(raw);
   const isHoliday =
     !isBirthday && isHolidayGoogleCalendar(calendarId, calendarName);
   const titleRaw = (raw.summary || "").trim();
@@ -206,6 +246,12 @@ export function normalizeGoogleCalendarEvent(
     endDateTime,
     isBirthday,
     isHoliday,
+    isFromGmail,
+    eventType: (raw.eventType || (isBirthday ? "birthday" : "default")).slice(
+      0,
+      40
+    ),
+    reminderMinutes: extractReminderMinutes(raw),
     status: raw.status === "tentative" ? "tentative" : "confirmed",
     htmlLink: sanitizeSafeHttpUrl(raw.htmlLink),
     updatedAt:

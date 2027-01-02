@@ -136,6 +136,9 @@ service cloud.firestore {
         && (!('projectId' in d) || d.projectId == null || (d.projectId is string && d.projectId.size() >= 1 && d.projectId.size() <= 128))
         && (!('isReminder' in d) || d.isReminder is bool)
         && (!('reminderMinutesBefore' in d) || d.reminderMinutesBefore == null || (d.reminderMinutesBefore is int && d.reminderMinutesBefore >= 0 && d.reminderMinutesBefore <= 10080))
+        && (!('syncToGoogleCalendar' in d) || d.syncToGoogleCalendar is bool)
+        && (!('googleEventId' in d) || d.googleEventId == null || (d.googleEventId is string && d.googleEventId.size() >= 1 && d.googleEventId.size() <= 200))
+        && (!('googleCalendarId' in d) || d.googleCalendarId == null || (d.googleCalendarId is string && d.googleCalendarId.size() >= 1 && d.googleCalendarId.size() <= 200))
         && (!('recurrence' in d) || d.recurrence in ['none', 'daily', 'weekdays', 'weekly', 'monthly'])
         && (!('snoozedUntil' in d) || d.snoozedUntil == null || isDateKey(d.snoozedUntil))
         && (!('subtasks' in d) || (d.subtasks is list && d.subtasks.size() <= 20))
@@ -359,6 +362,9 @@ service cloud.firestore {
         && (d.endDateTime == null || isIsoString(d.endDateTime))
         && d.isBirthday is bool
         && (!('isHoliday' in d) || d.isHoliday is bool)
+        && (!('isFromGmail' in d) || d.isFromGmail is bool)
+        && (!('eventType' in d) || (d.eventType is string && d.eventType.size() <= 40))
+        && (!('reminderMinutes' in d) || d.reminderMinutes == null || (d.reminderMinutes is int && d.reminderMinutes >= 0 && d.reminderMinutes <= 40320))
         && d.status in ['confirmed', 'tentative']
         && (d.htmlLink == null || (d.htmlLink is string && d.htmlLink.size() <= 500 && d.htmlLink.matches('^https?://.*')))
         && isIsoString(d.updatedAt)
@@ -367,6 +373,7 @@ service cloud.firestore {
 
     function isValidCalendarMeta(d) {
       return d.connected is bool
+        && (!('canWrite' in d) || d.canWrite is bool)
         && (d.email == null || (d.email is string && d.email.size() <= 160))
         && (d.lastSyncedAt == null || isIsoString(d.lastSyncedAt))
         && (d.lastSyncError == null || (d.lastSyncError is string && d.lastSyncError.size() <= 300))

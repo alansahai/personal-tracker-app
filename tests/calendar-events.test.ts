@@ -188,4 +188,61 @@ describe("Google Calendar event & birthday normalization", () => {
     const octEvents = getCalendarEventsInMonth([pongal!, diwali], "2027-10");
     expect(octEvents.map((e) => e.id)).toEqual([diwali.id]);
   });
+
+  it("detects Gmail/Gemini auto-generated ticket events, popup reminders, and app-created primary birthdays", () => {
+    const movieTicket = normalizeGoogleCalendarEvent(
+      {
+        id: "gmail_movie_pvr",
+        summary: "Pushpa 3 - PVR IMAX",
+        eventType: "fromGmail",
+        organizer: { email: "noreply@bookmyshow.com" },
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: "email", minutes: 180 },
+            { method: "popup", minutes: 45 },
+          ],
+        },
+        start: { dateTime: "2027-02-14T19:30:00+05:30", timeZone: "Asia/Kolkata" },
+        end: { dateTime: "2027-02-14T22:15:00+05:30", timeZone: "Asia/Kolkata" },
+        location: "PVR Phoenix Marketcity",
+      },
+      "primary",
+      "Alan Primary",
+      "Asia/Kolkata"
+    );
+
+    expect(movieTicket).not.toBeNull();
+    expect(movieTicket?.isFromGmail).toBe(true);
+    expect(movieTicket?.eventType).toBe("fromGmail");
+    expect(movieTicket?.reminderMinutes).toBe(45);
+    expect(movieTicket?.isBirthday).toBe(false);
+    expect(movieTicket?.isHoliday).toBe(false);
+
+    const appBirthday = normalizeGoogleCalendarEvent(
+      {
+        id: "app_bday_1",
+        summary: "Mom's Birthday",
+        eventType: "default",
+        extendedProperties: {
+          private: { trackerKind: "birthday" },
+        },
+        reminders: {
+          useDefault: false,
+          overrides: [{ method: "popup", minutes: 540 }],
+        },
+        start: { date: "2027-03-10" },
+        end: { date: "2027-03-11" },
+      },
+      "primary",
+      "Alan Primary",
+      "Asia/Kolkata"
+    );
+
+    expect(appBirthday).not.toBeNull();
+    expect(appBirthday?.isBirthday).toBe(true);
+    expect(appBirthday?.isFromGmail).toBe(false);
+    expect(appBirthday?.reminderMinutes).toBe(540);
+    expect(formatCalendarEventTimeRange(appBirthday!)).toBe("Birthday · All day");
+  });
 });

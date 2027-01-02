@@ -23,6 +23,7 @@ import {
   ChevronUp,
   Clock,
   ExternalLink,
+  Mail,
   Sparkles,
 } from "lucide-react";
 
@@ -173,6 +174,8 @@ export function NotificationBar({
                   <div className="flex items-start gap-2">
                     {ev.isBirthday ? (
                       <Cake className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--tone-amber)]" />
+                    ) : ev.isFromGmail ? (
+                      <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--tone-amber)]" />
                     ) : ev.isHoliday ? (
                       <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--tone-green)]" />
                     ) : (
@@ -183,9 +186,19 @@ export function NotificationBar({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                    {ev.isFromGmail && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
+                        From Gmail / Ticket
+                      </span>
+                    )}
                     <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
                       {formatCalendarEventTimeRange(ev)}
                     </span>
+                    {typeof ev.reminderMinutes === "number" && (
+                      <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-[var(--tone-amber)]">
+                        {ev.reminderMinutes}m reminder
+                      </span>
+                    )}
                   </div>
                 </div>
                 {ev.htmlLink && (

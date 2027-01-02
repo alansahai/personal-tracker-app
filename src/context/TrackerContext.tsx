@@ -301,6 +301,17 @@ interface TrackerContextValue {
   connectGoogleCalendar: () => Promise<void>;
   syncGoogleCalendar: (silent?: boolean) => Promise<void>;
   disconnectGoogleCalendar: () => Promise<void>;
+  createGoogleCalendarEvent: (input: {
+    kind: "event" | "birthday";
+    title: string;
+    date: string;
+    allDay?: boolean;
+    startTime?: string | null;
+    endTime?: string | null;
+    location?: string;
+    description?: string;
+    reminderMinutesBefore?: number | null;
+  }) => Promise<CalendarEvent>;
   addGoal: (
     goal: Omit<Goal, "id" | "schemaVersion" | "createdAt" | "updatedAt" | "completed">
   ) => Promise<void>;
@@ -1229,6 +1240,39 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const callTaskCalendarSync = async (
+    action: "upsert" | "delete",
+    taskSnapshot: PlannerTask
+  ): Promise<{ googleEventId: string | null; googleCalendarId: string | null } | null> => {
+    if (!user || !isOnline) return null;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch("/api/gcal/task-sync", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action, task: taskSnapshot }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        googleEventId?: string | null;
+        googleCalendarId?: string | null;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (json.error) setDataError(json.error);
+        return null;
+      }
+      return {
+        googleEventId: json.googleEventId ?? null,
+        googleCalendarId: json.googleCalendarId ?? null,
+      };
+    } catch {
+      return null;
+    }
+  };
+
   const addTask = async (
     task: Omit<
       PlannerTask,
@@ -1241,28 +1285,55 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     >
   ) => {
     if (!user) return;
+    const nowIso = new Date().toISOString();
+    const docPayload = {
+      ...task,
+      projectId: task.projectId ?? null,
+      isReminder: Boolean(task.isReminder),
+      reminderMinutesBefore:
+        task.isReminder && typeof task.reminderMinutesBefore === "number"
+          ? task.reminderMinutesBefore
+          : task.isReminder
+          ? 30
+          : null,
+      syncToGoogleCalendar: Boolean(task.syncToGoogleCalendar),
+      googleEventId: task.googleEventId ?? null,
+      googleCalendarId: task.googleCalendarId ?? null,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      completed: false,
+      completedAt: null,
+      completedDate: null,
+      createdAt: nowIso,
+    };
+
+    let newTaskId = "";
     await runWrite(async () => {
-      await addDoc(collection(db, "users", user.uid, "tasks"), {
-        ...task,
-        projectId: task.projectId ?? null,
-        isReminder: Boolean(task.isReminder),
-        reminderMinutesBefore:
-          task.isReminder && typeof task.reminderMinutesBefore === "number"
-            ? task.reminderMinutesBefore
-            : task.isReminder
-            ? 30
-            : null,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-        completed: false,
-        completedAt: null,
-        completedDate: null,
-        createdAt: new Date().toISOString(),
-      });
+      const createdRef = await addDoc(
+        collection(db, "users", user.uid, "tasks"),
+        docPayload
+      );
+      newTaskId = createdRef.id;
     });
+
+    if (docPayload.syncToGoogleCalendar && newTaskId) {
+      const synced = await callTaskCalendarSync("upsert", {
+        ...docPayload,
+        id: newTaskId,
+      });
+      if (synced?.googleEventId) {
+        await runWrite(() =>
+          updateDoc(doc(db, "users", user.uid, "tasks", newTaskId), {
+            googleEventId: synced.googleEventId,
+            googleCalendarId: synced.googleCalendarId,
+          })
+        ).catch(() => {});
+      }
+    }
   };
 
   const updateTask = async (id: string, updates: Partial<PlannerTask>) => {
     if (!user) return;
+    const existing = tasks.find((t) => t.id === id);
     const payload: Record<string, unknown> = {
       ...updates,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1276,9 +1347,49 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     if ("reminderMinutesBefore" in payload) {
       payload.reminderMinutesBefore = payload.reminderMinutesBefore ?? null;
     }
+    if ("syncToGoogleCalendar" in payload) {
+      payload.syncToGoogleCalendar = Boolean(payload.syncToGoogleCalendar);
+    }
     await runWrite(() =>
       updateDoc(doc(db, "users", user.uid, "tasks", id), payload)
     );
+
+    if (!existing) return;
+    const nextMerged: PlannerTask = {
+      ...existing,
+      ...updates,
+      id,
+      syncToGoogleCalendar:
+        updates.syncToGoogleCalendar ?? existing.syncToGoogleCalendar ?? false,
+    };
+
+    if (
+      updates.syncToGoogleCalendar === false &&
+      existing.googleEventId
+    ) {
+      await callTaskCalendarSync("delete", existing);
+      await runWrite(() =>
+        updateDoc(doc(db, "users", user.uid, "tasks", id), {
+          syncToGoogleCalendar: false,
+          googleEventId: null,
+          googleCalendarId: null,
+        })
+      ).catch(() => {});
+    } else if (nextMerged.syncToGoogleCalendar) {
+      const synced = await callTaskCalendarSync("upsert", nextMerged);
+      if (
+        synced?.googleEventId &&
+        (synced.googleEventId !== existing.googleEventId ||
+          synced.googleCalendarId !== existing.googleCalendarId)
+      ) {
+        await runWrite(() =>
+          updateDoc(doc(db, "users", user.uid, "tasks", id), {
+            googleEventId: synced.googleEventId,
+            googleCalendarId: synced.googleCalendarId,
+          })
+        ).catch(() => {});
+      }
+    }
   };
 
   const toggleRestDay = async (dateKey: string, reason = "Planned rest") => {
@@ -1373,6 +1484,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
+    if (existing && (existing.syncToGoogleCalendar || existing.googleEventId)) {
+      void callTaskCalendarSync("upsert", { ...existing, completed });
+    }
+
     pushUndo({
       label: completed
         ? `Completed "${existing?.title || "task"}"`
@@ -1436,6 +1551,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     if (!user) return;
     const snapshot = tasks.find((t) => t.id === id);
     await runWrite(() => deleteDoc(doc(db, "users", user.uid, "tasks", id)));
+    if (snapshot?.googleEventId) {
+      void callTaskCalendarSync("delete", snapshot);
+    }
     if (snapshot) {
       const { id: _ignored, ...rest } = snapshot;
       void _ignored;
@@ -2463,6 +2581,51 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [user]);
 
+  const createGoogleCalendarEvent = useCallback(
+    async (input: {
+      kind: "event" | "birthday";
+      title: string;
+      date: string;
+      allDay?: boolean;
+      startTime?: string | null;
+      endTime?: string | null;
+      location?: string;
+      description?: string;
+      reminderMinutesBefore?: number | null;
+    }): Promise<CalendarEvent> => {
+      if (!user) {
+        throw new Error("Sign in first to create Google Calendar events.");
+      }
+      setDataError(null);
+      const idToken = await user.getIdToken();
+      const res = await fetch("/api/gcal/events", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        event?: CalendarEvent;
+        error?: string;
+      };
+      if (!res.ok || !json.event) {
+        const msg = json.error || "Unable to add event to Google Calendar.";
+        setDataError(msg);
+        throw new Error(msg);
+      }
+      setCalendarEvents((prev) =>
+        sortCalendarEvents([
+          ...prev.filter((e) => e.id !== json.event!.id),
+          json.event!,
+        ])
+      );
+      return json.event;
+    },
+    [user]
+  );
+
   // Keep Google Calendar synced on app open, tab focus, and 5-min fallback interval
   useEffect(() => {
     if (!user || !isOnline || !googleCalendarStatus.connected) return;
@@ -2594,6 +2757,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         connectGoogleCalendar,
         syncGoogleCalendar,
         disconnectGoogleCalendar,
+        createGoogleCalendarEvent,
         addGoal,
         updateGoal,
         toggleGoalMilestone,

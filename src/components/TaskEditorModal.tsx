@@ -10,7 +10,7 @@ import {
   TaskSubtask,
 } from "@/types/tracker";
 import { ModalDialog } from "./ModalDialog";
-import { Bell, X } from "lucide-react";
+import { Bell, Calendar, X } from "lucide-react";
 
 export const PRIORITY_BADGE: Record<TaskPriority, string> = {
   high: "border-rose-500/40 bg-rose-500/10 text-[var(--tone-rose)]",
@@ -39,7 +39,7 @@ export function TaskEditorModal({
   defaultProjectId?: string | null;
   defaultIsReminder?: boolean;
 }) {
-  const { projects, addTask, updateTask } = useTracker();
+  const { projects, googleCalendarStatus, addTask, updateTask } = useTracker();
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -52,6 +52,7 @@ export function TaskEditorModal({
   const [projectId, setProjectId] = useState<string>("");
   const [isReminder, setIsReminder] = useState(false);
   const [reminderMinutesBefore, setReminderMinutesBefore] = useState(30);
+  const [syncToGoogleCalendar, setSyncToGoogleCalendar] = useState(false);
   const [recurrence, setRecurrence] = useState<TaskRecurrence>("none");
   const [subtasks, setSubtasks] = useState<TaskSubtask[]>([]);
   const [newSubtask, setNewSubtask] = useState("");
@@ -70,6 +71,9 @@ export function TaskEditorModal({
       setProjectId(editingTask.projectId || "");
       setIsReminder(Boolean(editingTask.isReminder));
       setReminderMinutesBefore(editingTask.reminderMinutesBefore ?? 30);
+      setSyncToGoogleCalendar(
+        Boolean(editingTask.syncToGoogleCalendar || editingTask.googleEventId)
+      );
       setRecurrence(editingTask.recurrence || "none");
       setSubtasks(editingTask.subtasks || []);
     } else {
@@ -85,6 +89,7 @@ export function TaskEditorModal({
       setProjectId(defaultProjectId || "");
       setIsReminder(defaultIsReminder);
       setReminderMinutesBefore(30);
+      setSyncToGoogleCalendar(false);
       setRecurrence("none");
       setSubtasks([]);
     }
@@ -128,6 +133,9 @@ export function TaskEditorModal({
         projectId: projectId ? projectId : null,
         isReminder,
         reminderMinutesBefore: isReminder ? reminderMinutesBefore : null,
+        syncToGoogleCalendar,
+        googleEventId: editingTask?.googleEventId ?? null,
+        googleCalendarId: editingTask?.googleCalendarId ?? null,
         recurrence,
         snoozedUntil: editingTask?.snoozedUntil ?? null,
         subtasks,
@@ -341,6 +349,30 @@ export function TaskEditorModal({
               </select>
             </div>
           )}
+
+          <div className="border-t border-[var(--border-muted)] pt-2.5">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium">
+              <span className="flex items-center gap-2 text-[var(--text-primary)]">
+                <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--tone-sky)]" />
+                Sync directly to Google Calendar
+              </span>
+              <input
+                type="checkbox"
+                checked={syncToGoogleCalendar}
+                onChange={(e) => setSyncToGoogleCalendar(e.target.checked)}
+                className="h-5 w-5 shrink-0 accent-emerald-500"
+              />
+            </label>
+            <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+              {!googleCalendarStatus.connected
+                ? "Connect Google Calendar in Settings to push planner deadlines directly."
+                : googleCalendarStatus.canWrite === false
+                ? "Reconnect Google Calendar once in Settings to grant write permission."
+                : editingTask?.googleEventId
+                ? "Linked to Google Calendar event — edits & completion update automatically."
+                : "Pushes this task/reminder onto your Primary Google Calendar automatically."}
+            </p>
+          </div>
         </div>
 
         {/* Subtasks */}

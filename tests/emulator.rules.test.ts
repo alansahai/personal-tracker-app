@@ -891,8 +891,63 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
         startDateTime: null,
         endDateTime: null,
         isBirthday: true,
+        isHoliday: false,
+        isFromGmail: false,
+        eventType: "birthday",
+        reminderMinutes: 540,
         status: "confirmed",
         htmlLink: "https://calendar.google.com/event?eid=123",
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // Gmail / Gemini auto-created movie ticket event with popup reminder succeeds
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "calendarEvents", "gcal_gmail_ticket"), {
+        schemaVersion: 2,
+        googleEventId: "ev_gmail_1",
+        calendarId: "primary",
+        calendarName: "Primary",
+        title: "Flight 6E-204 to BLR",
+        description: "Auto-added from Gmail",
+        location: "MAA Terminal 1",
+        allDay: false,
+        startDate: "2027-02-20",
+        endDate: "2027-02-20",
+        startDateTime: "2027-02-20T08:30:00+05:30",
+        endDateTime: "2027-02-20T09:40:00+05:30",
+        isBirthday: false,
+        isHoliday: false,
+        isFromGmail: true,
+        eventType: "fromGmail",
+        reminderMinutes: 60,
+        status: "confirmed",
+        htmlLink: "https://calendar.google.com/event?eid=gmail1",
+        updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // Negative reminderMinutes rejected
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "calendarEvents", "gcal_bad_rem"), {
+        schemaVersion: 2,
+        googleEventId: "ev_bad_rem",
+        calendarId: "primary",
+        calendarName: "Primary",
+        title: "Bad Reminder",
+        description: "",
+        location: "",
+        allDay: false,
+        startDate: "2027-02-20",
+        endDate: "2027-02-20",
+        startDateTime: null,
+        endDateTime: null,
+        isBirthday: false,
+        isFromGmail: true,
+        eventType: "fromGmail",
+        reminderMinutes: -5,
+        status: "confirmed",
+        htmlLink: null,
         updatedAt: "2027-01-01T10:00:00.000Z",
       })
     );
@@ -919,11 +974,12 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       })
     );
 
-    // calendarMeta writable cleanly only for 'googleCalendar' doc
+    // calendarMeta writable cleanly only for 'googleCalendar' doc (with canWrite flag)
     await assertSucceeds(
       setDoc(doc(db, "users", OWNER_UID, "calendarMeta", "googleCalendar"), {
         schemaVersion: 2,
         connected: true,
+        canWrite: true,
         email: OWNER_EMAIL,
         lastSyncedAt: "2027-01-01T10:00:00.000Z",
         lastSyncError: null,
@@ -931,6 +987,34 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
         calendarCount: 2,
         webhookActive: true,
         updatedAt: "2027-01-01T10:00:00.000Z",
+      })
+    );
+
+    // Task with Google Calendar two-way sync fields succeeds; invalid boolean fails
+    await assertSucceeds(
+      setDoc(doc(db, "users", OWNER_UID, "tasks", "task-gcal-sync"), {
+        schemaVersion: 2,
+        title: "Deploy Two-Way Calendar",
+        tag: "Work",
+        deadline: "2027-02-20",
+        priority: "high",
+        completed: false,
+        syncToGoogleCalendar: true,
+        googleEventId: "gcal_ev_task_1",
+        googleCalendarId: "primary",
+        createdAt: "2027-01-02T10:00:00.000Z",
+        updatedAt: "2027-01-02T10:00:00.000Z",
+      })
+    );
+    await assertFails(
+      setDoc(doc(db, "users", OWNER_UID, "tasks", "task-gcal-bad"), {
+        schemaVersion: 2,
+        title: "Bad GCal Flag",
+        tag: "Work",
+        deadline: "2027-02-20",
+        priority: "low",
+        completed: false,
+        syncToGoogleCalendar: "yes",
       })
     );
 

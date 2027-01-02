@@ -7,16 +7,23 @@ import {
   GOOGLE_CONTACTS_BIRTHDAYS_CALENDAR_ID,
   GOOGLE_INDIA_HOLIDAYS_CALENDAR_ID,
   RawGoogleCalendarEvent,
+  buildCalendarEventDocId,
   createDefaultGoogleCalendarStatus,
   isBirthdayGoogleCalendar,
   isHolidayGoogleCalendar,
   normalizeGoogleCalendarEvent,
 } from "./calendar-events";
-import { addCalendarDays, toDateKeyInTimeZone } from "./dates";
+import {
+  addCalendarDays,
+  isValidDateKey,
+  toDateKeyInTimeZone,
+} from "./dates";
 import {
   CURRENT_SCHEMA_VERSION,
   CalendarEvent,
   GoogleCalendarStatus,
+  PlannerTask,
+  TaskRecurrence,
 } from "@/types/tracker";
 
 export const ALLOWED_EMAIL = "alansahai123@gmail.com";
@@ -50,6 +57,7 @@ interface PrivateIntegrationDoc {
   refreshToken: string;
   accessToken: string;
   accessTokenExpiresAtMs: number;
+  hasWriteScope?: boolean;
   publicOrigin?: string;
   watchChannels?: WatchChannelState[];
   connectedAt: string;
@@ -76,12 +84,19 @@ export function isEmulatorMode(): boolean {
 }
 
 export function getFirebaseProjectId(): string {
+  if (isEmulatorMode()) {
+    return (
+      process.env.FIREBASE_PROJECT_ID ||
+      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
+      "demo-personal-tracker"
+    );
+  }
   const sa = tryLoadServiceAccount();
   return (
     sa?.project_id ||
     process.env.FIREBASE_PROJECT_ID ||
     process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
-    (isEmulatorMode() ? "demo-personal-tracker" : "alan-personal-tracker")
+    "alan-personal-tracker"
   );
 }
 
@@ -97,6 +112,9 @@ export function getOAuthConfig(): { clientId: string; clientSecret: string } {
 }
 
 function tryLoadServiceAccount(): ServiceAccountJson | null {
+  if (isEmulatorMode()) {
+    return null;
+  }
   const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
   if (rawJson) {
     const parsed = JSON.parse(rawJson) as Partial<ServiceAccountJson>;
@@ -658,7 +676,7 @@ export function buildGoogleCalendarAuthUrl(
   url.searchParams.set("response_type", "code");
   url.searchParams.set(
     "scope",
-    "https://www.googleapis.com/auth/calendar.readonly openid email"
+    "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly openid email"
   );
   url.searchParams.set("access_type", "offline");
   url.searchParams.set("prompt", "consent");
@@ -696,6 +714,7 @@ export async function handleOAuthCallbackAndConnect(
     access_token: string;
     refresh_token?: string;
     expires_in?: number;
+    scope?: string;
   };
 
   // Verify the connected Google account matches ALLOWED_EMAIL
@@ -731,6 +750,13 @@ export async function handleOAuthCallbackAndConnect(
     );
   }
 
+  const grantedScopes = (tokenJson.scope || "").split(/\s+/).filter(Boolean);
+  const hasWriteScope =
+    grantedScopes.length > 0
+      ? grantedScopes.includes("https://www.googleapis.com/auth/calendar.events") ||
+        grantedScopes.includes("https://www.googleapis.com/auth/calendar")
+      : Boolean(existing?.hasWriteScope);
+
   const nowIso = new Date().toISOString();
   await fsSetDoc(`users/${uid}/privateIntegrations/googleCalendar`, {
     email: ALLOWED_EMAIL,
@@ -738,6 +764,7 @@ export async function handleOAuthCallbackAndConnect(
     accessToken: tokenJson.access_token,
     accessTokenExpiresAtMs:
       Date.now() + (tokenJson.expires_in || 3600) * 1000,
+    hasWriteScope,
     publicOrigin: origin,
     watchChannels: existing?.watchChannels || [],
     connectedAt: existing?.connectedAt || nowIso,
@@ -838,6 +865,15 @@ async function listRelevantCalendars(
     if (c.primary) return true;
     if (isBirthdayGoogleCalendar(c.id, c.summary || "")) return true;
     if (isHolidayGoogleCalendar(c.id, c.summary || "")) return true;
+    const sumLower = (c.summary || "").toLowerCase();
+    if (
+      sumLower.includes("gmail") ||
+      sumLower.includes("ticket") ||
+      sumLower.includes("travel") ||
+      sumLower.includes("reservation")
+    ) {
+      return true;
+    }
     return c.selected !== false;
   });
 
@@ -1095,6 +1131,35 @@ export async function syncGoogleCalendarForUser(
     `users/${uid}/privateIntegrations/googleCalendar`
   );
   if (!integration || !integration.refreshToken) {
+    if (isEmulatorMode()) {
+      const meta = await fsGetDoc<GoogleCalendarStatus>(
+        `users/${uid}/calendarMeta/googleCalendar`
+      );
+      if (meta?.connected) {
+        const existingDocs = await fsListDocs<CalendarEvent>(
+          `users/${uid}/calendarEvents`
+        );
+        const refreshedAt = new Date().toISOString();
+        await fsSetDoc(`users/${uid}/calendarMeta/googleCalendar`, {
+          schemaVersion: CURRENT_SCHEMA_VERSION,
+          connected: true,
+          canWrite: meta.canWrite !== false,
+          email: meta.email || ALLOWED_EMAIL,
+          lastSyncedAt: refreshedAt,
+          lastSyncError: null,
+          watchExpiresAt: meta.watchExpiresAt || null,
+          calendarCount: meta.calendarCount || 1,
+          webhookActive: Boolean(meta.webhookActive),
+          updatedAt: refreshedAt,
+        });
+        return {
+          syncedCount: existingDocs.length,
+          calendarCount: meta.calendarCount || 1,
+          watchExpiresAt: meta.watchExpiresAt || null,
+          webhookActive: Boolean(meta.webhookActive),
+        };
+      }
+    }
     throw new Error("Google Calendar is not connected yet.");
   }
 
@@ -1179,6 +1244,7 @@ export async function syncGoogleCalendarForUser(
     const statusDoc: GoogleCalendarStatus = {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       connected: true,
+      canWrite: Boolean(updatedIntegration.hasWriteScope),
       email: updatedIntegration.email || ALLOWED_EMAIL,
       lastSyncedAt: nowIso,
       lastSyncError: null,
@@ -1206,6 +1272,7 @@ export async function syncGoogleCalendarForUser(
     await fsSetDoc(`users/${uid}/calendarMeta/googleCalendar`, {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       connected: !msg.toLowerCase().includes("revoked"),
+      canWrite: Boolean(integration.hasWriteScope),
       email: integration.email || ALLOWED_EMAIL,
       lastSyncedAt: prevMeta?.lastSyncedAt || null,
       lastSyncError: msg,
@@ -1296,4 +1363,390 @@ export async function runCronSyncAllUsers(): Promise<number> {
     count++;
   }
   return count;
+}
+
+// ── Two-Way Google Calendar Write Helpers (Events, Birthdays & Tasks) ───────
+
+function taskRecurrenceToGoogleRrule(r?: TaskRecurrence): string[] | undefined {
+  switch (r) {
+    case "daily":
+      return ["RRULE:FREQ=DAILY"];
+    case "weekdays":
+      return ["RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"];
+    case "weekly":
+      return ["RRULE:FREQ=WEEKLY"];
+    case "monthly":
+      return ["RRULE:FREQ=MONTHLY"];
+    default:
+      return undefined;
+  }
+}
+
+function buildIstIsoRange(
+  dateKey: string,
+  startHHMM: string,
+  endHHMM?: string | null
+): { startDateTime: string; endDateTime: string } {
+  const [sh, sm] = startHHMM.split(":").map(Number);
+  const startMin = sh * 60 + sm;
+  let endDateKey = dateKey;
+  let endTotalMin = startMin + 60;
+
+  if (endHHMM && /^([01]\d|2[0-3]):[0-5]\d$/.test(endHHMM)) {
+    const [eh, em] = endHHMM.split(":").map(Number);
+    const parsedEnd = eh * 60 + em;
+    if (parsedEnd > startMin) {
+      endTotalMin = parsedEnd;
+    } else {
+      endTotalMin = startMin + 60;
+    }
+  }
+
+  if (endTotalMin >= 1440) {
+    endDateKey = addCalendarDays(dateKey, Math.floor(endTotalMin / 1440));
+    endTotalMin = endTotalMin % 1440;
+  }
+  const ehOut = String(Math.floor(endTotalMin / 60)).padStart(2, "0");
+  const emOut = String(endTotalMin % 60).padStart(2, "0");
+  return {
+    startDateTime: `${dateKey}T${startHHMM}:00+05:30`,
+    endDateTime: `${endDateKey}T${ehOut}:${emOut}:00+05:30`,
+  };
+}
+
+async function requireWritableIntegration(uid: string): Promise<{
+  accessToken: string | null;
+  emulatorLocalOnly: boolean;
+}> {
+  const integration = await fsGetDoc<PrivateIntegrationDoc>(
+    `users/${uid}/privateIntegrations/googleCalendar`
+  );
+  if (!integration || !integration.refreshToken) {
+    if (isEmulatorMode()) {
+      const meta = await fsGetDoc<GoogleCalendarStatus>(
+        `users/${uid}/calendarMeta/googleCalendar`
+      );
+      if (meta?.connected && meta.canWrite !== false) {
+        return { accessToken: null, emulatorLocalOnly: true };
+      }
+    }
+    throw new Error(
+      "Google Calendar is not connected. Connect it in Settings first."
+    );
+  }
+  if (!integration.hasWriteScope) {
+    throw new Error(
+      "Google Calendar write permission is not enabled yet. Click Reconnect Google Calendar in Settings once to grant event write access."
+    );
+  }
+  const { accessToken } = await getValidAccessToken(uid, integration);
+  return { accessToken, emulatorLocalOnly: false };
+}
+
+export interface DirectCalendarEventInput {
+  kind: "event" | "birthday";
+  title: string;
+  date: string; // YYYY-MM-DD
+  allDay?: boolean;
+  startTime?: string | null;
+  endTime?: string | null;
+  location?: string;
+  description?: string;
+  reminderMinutesBefore?: number | null;
+}
+
+export async function createGoogleCalendarEventForUser(
+  uid: string,
+  input: DirectCalendarEventInput
+): Promise<CalendarEvent> {
+  const cleanTitle = (input.title || "").trim().slice(0, 160);
+  if (!cleanTitle) {
+    throw new Error("Title is required.");
+  }
+  if (!isValidDateKey(input.date)) {
+    throw new Error("Valid YYYY-MM-DD date is required.");
+  }
+
+  const { accessToken, emulatorLocalOnly } =
+    await requireWritableIntegration(uid);
+  const nowIso = new Date().toISOString();
+  const isBirthday = input.kind === "birthday";
+  const summary =
+    isBirthday && !cleanTitle.toLowerCase().includes("birthday")
+      ? `${cleanTitle}'s Birthday`
+      : cleanTitle;
+
+  const isTimed =
+    !isBirthday &&
+    !input.allDay &&
+    typeof input.startTime === "string" &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(input.startTime);
+
+  const range = isTimed
+    ? buildIstIsoRange(input.date, input.startTime!, input.endTime)
+    : null;
+
+  const reminderMins =
+    typeof input.reminderMinutesBefore === "number" &&
+    Number.isInteger(input.reminderMinutesBefore) &&
+    input.reminderMinutesBefore >= 0 &&
+    input.reminderMinutesBefore <= 40320
+      ? input.reminderMinutesBefore
+      : isBirthday
+      ? 60
+      : null;
+
+  const body: Record<string, unknown> = {
+    summary,
+    description: (input.description || "").trim().slice(0, 2000),
+    location: isBirthday ? "" : (input.location || "").trim().slice(0, 300),
+    start: range
+      ? { dateTime: range.startDateTime, timeZone: DEFAULT_CALENDAR_TIMEZONE }
+      : { date: input.date },
+    end: range
+      ? { dateTime: range.endDateTime, timeZone: DEFAULT_CALENDAR_TIMEZONE }
+      : { date: addCalendarDays(input.date, 1) },
+    ...(isBirthday ? { recurrence: ["RRULE:FREQ=YEARLY"] } : {}),
+    ...(reminderMins !== null
+      ? {
+          reminders: {
+            useDefault: false,
+            overrides: [{ method: "popup", minutes: reminderMins }],
+          },
+        }
+      : {}),
+    extendedProperties: {
+      private: {
+        trackerKind: isBirthday ? "birthday" : "event",
+      },
+    },
+  };
+
+  let rawCreated: RawGoogleCalendarEvent;
+  if (emulatorLocalOnly || !accessToken) {
+    rawCreated = {
+      id: `emu_${Date.now().toString(36)}_${Math.random()
+        .toString(36)
+        .slice(2, 6)}`,
+      status: "confirmed",
+      summary,
+      description: String(body.description || ""),
+      location: String(body.location || ""),
+      eventType: "default",
+      updated: nowIso,
+      reminders: body.reminders as RawGoogleCalendarEvent["reminders"],
+      extendedProperties:
+        body.extendedProperties as RawGoogleCalendarEvent["extendedProperties"],
+      start: body.start as RawGoogleCalendarEvent["start"],
+      end: body.end as RawGoogleCalendarEvent["end"],
+    };
+  } else {
+    const res = await fetch(
+      "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }
+    );
+    if (!res.ok) {
+      throw new Error(
+        `Google Calendar rejected event creation (${res.status}): ${await res.text()}`
+      );
+    }
+    rawCreated = (await res.json()) as RawGoogleCalendarEvent;
+  }
+
+  const normalized = normalizeGoogleCalendarEvent(
+    rawCreated,
+    "primary",
+    ALLOWED_EMAIL,
+    DEFAULT_CALENDAR_TIMEZONE,
+    nowIso
+  );
+  if (!normalized) {
+    throw new Error("Created event could not be normalized.");
+  }
+
+  const { id: _ignored, ...rest } = normalized;
+  void _ignored;
+  await fsSetDoc(`users/${uid}/calendarEvents/${normalized.id}`, { ...rest });
+  return normalized;
+}
+
+export async function syncPlannerTaskToGoogleCalendar(
+  uid: string,
+  action: "upsert" | "delete",
+  task: Pick<
+    PlannerTask,
+    | "id"
+    | "title"
+    | "description"
+    | "priority"
+    | "tag"
+    | "deadline"
+    | "isReminder"
+    | "reminderMinutesBefore"
+    | "recurrence"
+    | "completed"
+    | "googleEventId"
+    | "googleCalendarId"
+  >
+): Promise<{ googleEventId: string | null; googleCalendarId: string | null }> {
+  const { accessToken, emulatorLocalOnly } =
+    await requireWritableIntegration(uid);
+  const calId = task.googleCalendarId || "primary";
+  const nowIso = new Date().toISOString();
+
+  if (action === "delete") {
+    if (task.googleEventId) {
+      if (accessToken && !emulatorLocalOnly) {
+        const delRes = await fetch(
+          `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+            calId
+          )}/events/${encodeURIComponent(task.googleEventId)}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${accessToken}` },
+          }
+        );
+        if (!delRes.ok && delRes.status !== 404 && delRes.status !== 410) {
+          throw new Error(
+            `Failed deleting Google Calendar task event (${delRes.status}).`
+          );
+        }
+      }
+      await fsDeleteDoc(
+        `users/${uid}/calendarEvents/${buildCalendarEventDocId(
+          calId,
+          task.googleEventId
+        )}`
+      ).catch(() => {});
+    }
+    return { googleEventId: null, googleCalendarId: null };
+  }
+
+  const [datePart, timePart] = (task.deadline || "").split("T");
+  const validDate = isValidDateKey(datePart)
+    ? datePart
+    : toDateKeyInTimeZone(new Date(), DEFAULT_CALENDAR_TIMEZONE);
+  const hasTime =
+    typeof timePart === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(timePart);
+  const range = hasTime ? buildIstIsoRange(validDate, timePart, null) : null;
+  const rrule = taskRecurrenceToGoogleRrule(task.recurrence);
+
+  const summary = task.completed ? `[Done] ${task.title}` : task.title;
+  const descParts = [
+    task.description?.trim() || "",
+    `Tag: ${task.tag} · Priority: ${task.priority.toUpperCase()} · Synced from Alan Tracker`,
+  ].filter(Boolean);
+
+  const reminderMins = task.isReminder ? task.reminderMinutesBefore ?? 30 : null;
+  const eventPayload: Record<string, unknown> = {
+    summary: summary.slice(0, 200),
+    description: descParts.join("\n\n").slice(0, 2000),
+    start: range
+      ? { dateTime: range.startDateTime, timeZone: DEFAULT_CALENDAR_TIMEZONE }
+      : { date: validDate },
+    end: range
+      ? { dateTime: range.endDateTime, timeZone: DEFAULT_CALENDAR_TIMEZONE }
+      : { date: addCalendarDays(validDate, 1) },
+    ...(rrule ? { recurrence: rrule } : {}),
+    ...(reminderMins !== null
+      ? {
+          reminders: {
+            useDefault: false,
+            overrides: [{ method: "popup", minutes: reminderMins }],
+          },
+        }
+      : {}),
+    extendedProperties: {
+      private: {
+        trackerKind: "task",
+        trackerTaskId: task.id,
+      },
+    },
+  };
+
+  let rawEvent: RawGoogleCalendarEvent | null = null;
+  if (emulatorLocalOnly || !accessToken) {
+    rawEvent = {
+      id:
+        task.googleEventId ||
+        `emu_task_${task.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}`,
+      status: "confirmed",
+      summary: String(eventPayload.summary),
+      description: String(eventPayload.description),
+      eventType: "default",
+      updated: nowIso,
+      reminders: eventPayload.reminders as RawGoogleCalendarEvent["reminders"],
+      extendedProperties:
+        eventPayload.extendedProperties as RawGoogleCalendarEvent["extendedProperties"],
+      start: eventPayload.start as RawGoogleCalendarEvent["start"],
+      end: eventPayload.end as RawGoogleCalendarEvent["end"],
+    };
+  } else {
+    if (task.googleEventId) {
+      const patchRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+          calId
+        )}/events/${encodeURIComponent(task.googleEventId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(eventPayload),
+        }
+      );
+      if (patchRes.ok) {
+        rawEvent = (await patchRes.json()) as RawGoogleCalendarEvent;
+      } else if (patchRes.status !== 404 && patchRes.status !== 410) {
+        throw new Error(
+          `Failed updating Google Calendar event (${patchRes.status}).`
+        );
+      }
+    }
+    if (!rawEvent) {
+      const insRes = await fetch(
+        "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(eventPayload),
+        }
+      );
+      if (!insRes.ok) {
+        throw new Error(
+          `Failed creating Google Calendar task event (${insRes.status}): ${await insRes.text()}`
+        );
+      }
+      rawEvent = (await insRes.json()) as RawGoogleCalendarEvent;
+    }
+  }
+
+  const normalized = normalizeGoogleCalendarEvent(
+    rawEvent,
+    calId,
+    ALLOWED_EMAIL,
+    DEFAULT_CALENDAR_TIMEZONE,
+    nowIso
+  );
+  if (normalized) {
+    const { id: _ignored, ...rest } = normalized;
+    void _ignored;
+    await fsSetDoc(`users/${uid}/calendarEvents/${normalized.id}`, { ...rest });
+  }
+
+  return {
+    googleEventId: rawEvent.id || task.googleEventId || null,
+    googleCalendarId: calId,
+  };
 }

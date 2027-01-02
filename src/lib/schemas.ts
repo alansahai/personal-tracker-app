@@ -177,6 +177,9 @@ export const plannerTaskSchema = z.object({
   projectId: z.string().min(1).max(128).nullable().optional(),
   isReminder: z.boolean().optional(),
   reminderMinutesBefore: z.number().int().min(0).max(10080).nullable().optional(),
+  syncToGoogleCalendar: z.boolean().optional(),
+  googleEventId: z.string().min(1).max(200).nullable().optional(),
+  googleCalendarId: z.string().min(1).max(200).nullable().optional(),
   recurrence: recurrenceSchema.optional(),
   snoozedUntil: dateKeySchema.nullable().optional(),
   subtasks: z.array(taskSubtaskSchema).max(20).optional(),
@@ -464,6 +467,17 @@ export function normalizeTask(
       ? 30
       : null;
 
+  const googleEventId =
+    typeof raw.googleEventId === "string" && raw.googleEventId.trim()
+      ? raw.googleEventId.trim().slice(0, 200)
+      : null;
+  const googleCalendarId =
+    typeof raw.googleCalendarId === "string" && raw.googleCalendarId.trim()
+      ? raw.googleCalendarId.trim().slice(0, 200)
+      : null;
+  const syncToGoogleCalendar =
+    Boolean(raw.syncToGoogleCalendar) || googleEventId !== null;
+
   return {
     id,
     schemaVersion:
@@ -488,6 +502,9 @@ export function normalizeTask(
     ...(projectId !== null ? { projectId } : {}),
     ...(isReminder ? { isReminder } : {}),
     ...(reminderMinutesBefore !== null ? { reminderMinutesBefore } : {}),
+    ...(syncToGoogleCalendar ? { syncToGoogleCalendar } : {}),
+    ...(googleEventId !== null ? { googleEventId } : {}),
+    ...(googleCalendarId !== null ? { googleCalendarId } : {}),
     recurrence,
     snoozedUntil,
     subtasks,
@@ -1120,6 +1137,9 @@ export const calendarEventSchema = z
     endDateTime: z.string().min(10).max(64).nullable().default(null),
     isBirthday: z.boolean().default(false),
     isHoliday: z.boolean().default(false),
+    isFromGmail: z.boolean().default(false),
+    eventType: z.string().max(40).optional(),
+    reminderMinutes: z.number().int().min(0).max(40320).nullable().optional(),
     status: calendarEventStatusSchema.default("confirmed"),
     htmlLink: z
       .string()
@@ -1135,6 +1155,7 @@ export const googleCalendarStatusSchema = z
   .object({
     schemaVersion: z.number().int().min(1).max(CURRENT_SCHEMA_VERSION).default(2),
     connected: z.boolean().default(false),
+    canWrite: z.boolean().default(false),
     email: z.string().email().max(160).nullable().default(null),
     lastSyncedAt: z.string().min(10).max(64).nullable().default(null),
     lastSyncError: z.string().max(300).nullable().default(null),
@@ -1214,6 +1235,19 @@ export function normalizeCalendarEvent(
       raw.isHoliday !== undefined
         ? Boolean(raw.isHoliday)
         : calendarId.toLowerCase().includes("#holiday@group"),
+    isFromGmail:
+      raw.isFromGmail !== undefined
+        ? Boolean(raw.isFromGmail)
+        : raw.eventType === "fromGmail",
+    eventType:
+      typeof raw.eventType === "string" ? raw.eventType.slice(0, 40) : "default",
+    reminderMinutes:
+      typeof raw.reminderMinutes === "number" &&
+      Number.isInteger(raw.reminderMinutes) &&
+      raw.reminderMinutes >= 0 &&
+      raw.reminderMinutes <= 40320
+        ? raw.reminderMinutes
+        : null,
     status,
     htmlLink,
     updatedAt:
@@ -1231,6 +1265,7 @@ export function normalizeGoogleCalendarStatus(
     return {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       connected: false,
+      canWrite: false,
       email: null,
       lastSyncedAt: null,
       lastSyncError: null,
@@ -1244,6 +1279,7 @@ export function normalizeGoogleCalendarStatus(
     schemaVersion:
       typeof raw.schemaVersion === "number" ? raw.schemaVersion : 2,
     connected: Boolean(raw.connected),
+    canWrite: Boolean(raw.canWrite),
     email:
       typeof raw.email === "string" && raw.email.includes("@")
         ? raw.email.slice(0, 160)

@@ -501,25 +501,31 @@ export function SettingsView() {
           <div>
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
-              Google Calendar Live Sync (Events, Birthdays &amp; Festivals)
+              Google Calendar Two-Way Sync (Events, Birthdays, Festivals &amp; Gmail Tickets)
             </h2>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Streams your primary, secondary, Contacts Birthdays, and
-              Holidays/Festivals calendars into Today, Planner, Diary, and
-              Notification alerts via push webhooks + periodic refresh.
+              Syncs events, Contacts Birthdays, Indian Festivals, and{" "}
+              <strong>Events from Gmail</strong> (movie tickets, flights, Gemini
+              bookings with reminders) into Today, Planner &amp; Notifications —
+              and lets you push Planner deadlines, Events &amp; Birthdays back
+              to Google Calendar.
             </p>
           </div>
           <span
             className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-              googleCalendarStatus.connected
+              googleCalendarStatus.connected && googleCalendarStatus.canWrite
                 ? "border-emerald-500/40 bg-emerald-500/10 text-[var(--tone-green)]"
+                : googleCalendarStatus.connected
+                ? "border-amber-500/40 bg-amber-500/10 text-[var(--tone-amber)]"
                 : "border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]"
             }`}
           >
             {googleCalendarStatus.connected
-              ? googleCalendarStatus.webhookActive
-                ? "Live Push Active"
-                : "Connected"
+              ? googleCalendarStatus.canWrite
+                ? googleCalendarStatus.webhookActive
+                  ? "Two-Way Push Active"
+                  : "Two-Way Connected"
+                : "Read-Only (Reconnect to Write)"
               : "Not Connected"}
           </span>
         </div>
@@ -652,6 +658,36 @@ export function SettingsView() {
           </p>
         )}
 
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)]">
+          <span className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)]">
+            For Gmail / Gemini / Wallet Bookings &amp; Two-Way Write
+          </span>
+          <ul className="mt-2 list-disc space-y-1 pl-4">
+            <li>
+              If you upgraded from an older read-only token, click{" "}
+              <strong>Reconnect Google Calendar</strong> above once so the app
+              receives permission to create Planner tasks, Events, and Birthdays
+              on your Google Calendar.
+            </li>
+            <li>
+              In{" "}
+              <strong>Google Calendar -&gt; Settings -&gt; Events from Gmail</strong>
+              , keep{" "}
+              <em>
+                &ldquo;Show events automatically created by Gmail in my
+                calendar&rdquo;
+              </em>{" "}
+              enabled so movie tickets, flights, and hotel reservations added by
+              Gmail/Gemini appear automatically under{" "}
+              <strong>Gmail / Tickets</strong>.{" "}
+              <em>
+                (Note: Google does not provide a consumer API to read passes
+                directly from Google Wallet if no Gmail/Calendar entry was
+                created.)
+              </em>
+            </li>
+          </ul>
+        </div>
         <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-[11px] text-[var(--text-secondary)]">
           <summary className="cursor-pointer font-medium text-[var(--text-primary)]">
             Server Setup Checklist (Google Cloud + Vercel Env Vars)

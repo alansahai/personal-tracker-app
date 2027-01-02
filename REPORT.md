@@ -64,12 +64,21 @@ All foundational Phase 1–4 architecture remains intact on this branch:
 - **App-UI PNG & Option-A PDF Export (`src/lib/meetingExport.ts`, `src/components/MeetingExportModal.tsx`, `src/app/globals.css`)**:
   - Live `App Dark` / `Clean Light` share card preview matching the active theme/palette with customizable header label and visibility checkboxes, zero-dependency 2x high-DPI `.png` download / Web Share API, zero-dependency multi-page `.pdf` binary generator (`DCTDecode`), `@media print` vector sheet, and Markdown copy.
 
+### Feature 6 — Two-Way Google Calendar Sync & Gmail/Gemini/Wallet Booking Events (`feat/meetings-and-habit-polish`)
+- **Two-Way Push to Google Calendar (`src/lib/gcal-server.ts`, `src/app/api/gcal/events/route.ts`, `src/app/api/gcal/task-sync/route.ts`, `src/context/TrackerContext.tsx`, `src/components/CalendarEventCreatorModal.tsx`, `src/components/TaskEditorModal.tsx`)**:
+  - Upgraded OAuth scopes to `https://www.googleapis.com/auth/calendar.events` + `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and persisted `canWrite` in `users/{uid}/calendarMeta/googleCalendar`.
+  - Added `<CalendarEventCreatorModal />` (accessible from both **Today** `+ Event` and **Planner** `+ Event / Birthday`) to create timed or all-day Google Calendar Events and annual recurring Birthdays (`RRULE:FREQ=YEARLY`, `extendedProperties.private.trackerKind: "birthday"`) directly on `"primary"` and mirror them immediately into `users/{uid}/calendarEvents`.
+  - Extended `PlannerTask` (`syncToGoogleCalendar`, `googleEventId`, `googleCalendarId`) with an opt-in checkbox in `<TaskEditorModal />` and automatic upsert/completion-prefix/delete sync via `POST /api/gcal/task-sync` while preserving offline-first local task writes.
+- **Gmail / Gemini Ticket & Reminder Parsing (`src/lib/calendar-events.ts`, `src/lib/schemas.ts`, `src/components/NotificationBar.tsx`, `src/components/TodayView.tsx`, `src/components/TaskPlannerView.tsx`, `src/components/SettingsView.tsx`, `firestore.rules`)**:
+  - Added `isFromGmail`, `eventType`, and `reminderMinutes` normalization (preferring popup notification lead times when both email and popup overrides exist) without filtering out `eventType: "fromGmail"` items during sync.
+  - Surfaced `"From Gmail / Ticket"` and popup reminder badges in **NotificationBar**, **Today**, and **Planner** (including a dedicated `Gmail / Tickets` filter pill and `GCal Synced` / `GCal` task indicators), plus explicit setup guidance in **Settings** covering one-time write-scope reconnect and Google Calendar's *Events from Gmail* setting (noting that Google does not provide a consumer API for direct Google Wallet pass reads outside Gmail/Calendar bookings).
+
 ---
 
 ## 2. Partly Done & Not Run Items
 
 - **Emulator Security Rules Suite (`npm run test:emulator`) — `NOT RUN INSIDE SANDBOX AFTER NEW RULES EDITS (SANDBOX PROXY BLOCKED)`**:
-  - `tests/emulator.rules.test.ts` was updated with the revised verified-owner `habits` deletion assertions plus full `meetings` and `meetingSettings` rule tests.
+  - `tests/emulator.rules.test.ts` was updated with the revised verified-owner `habits` deletion assertions, `meetings`/`meetingSettings` rule tests, plus new validation tests for `syncToGoogleCalendar`/`googleEventId`/`googleCalendarId` on `tasks`, `isFromGmail`/`eventType`/`reminderMinutes` on `calendarEvents`, and `canWrite` on `calendarMeta`.
   - Must be run locally outside the sandbox (`npm run test:emulator` with Java 21/25 on PATH) **before** deploying updated `firestore.rules`.
 - **Web Push Scheduler**: Intentionally not implemented (`docs/web-push-options.md` documents free scheduling options only).
 - **Live Push / Merge / Deploy / Rules Publish**: Intentionally not executed without user approval.
@@ -79,11 +88,11 @@ All foundational Phase 1–4 architecture remains intact on this branch:
 ## 3. Latest Verification Results (`feat/meetings-and-habit-polish`)
 
 - **Lint (`npm run lint`)**: Passed cleanly (`0` errors, `0` warnings).
-- **Type Check (`npm exec tsc -- --noEmit`)**: Passed (`0` errors).
-- **Unit Tests (`npm test`)**: **12 test files passed, 56 tests passed (`0` failed, `0` skipped)** (including `tests/meetings.test.ts` covering categories, filtering, wrapping, and multi-page `%PDF-1.4` xref structure, plus `tests/schemas-backup-migration.test.ts` backward compatibility).
-- **Production Build (`npm run build`)**: Passed cleanly (`10/10` static pages generated).
-- **Live Emulator Browser QA (`http://127.0.0.1:3100/`, `demo-personal-tracker`, `360x800` mobile & `1280x800` desktop)**:
-  - Verified signed-out isolation, Google Auth sign-in (`alansahai123@gmail.com`), Portfolio QuickLogBar `Yesterday` switching & `17 -> 19` counter updates, Portfolio Heatmap `"Activity · Jan 1, 2027"` inline editing with zero Delete buttons, Habitats tab Edit + real Delete confirmation, Meetings persistent custom category `"Youth Choir"`, `+ Push to Planner` sync, `.png` & `.pdf` export generation/downloads, empty draft immediate delete + Undo, `0` horizontal overflow, and `0` uncaught JS/console errors.
+- **Type Check (`npm exec tsc -- --noEmit`)**: Passed cleanly (`0` errors).
+- **Unit Tests (`npm test`)**: **12 test files passed, 57 tests passed (`0` failed, `0` skipped)** (including updated `tests/calendar-events.test.ts` covering `fromGmail`, popup reminders, and primary annual birthdays).
+- **Production Build (`npm run build`)**: Passed cleanly (`12/12` routes generated, including `/api/gcal/events` and `/api/gcal/task-sync`).
+- **Live Emulator Browser QA (`http://127.0.0.1:3100/`, `demo-personal-tracker`, `1280x800` desktop & `360x800` mobile)**:
+  - Verified signed-out gate isolation, Google Auth sign-in (`alansahai123@gmail.com`), NotificationBar & Today rendering for seeded `"Pushpa 3 - PVR IMAX (Ticket)"` (`From Gmail / Ticket`, `45m reminder`), creating `"Evening Run with Team"` (`15m reminder`, HTTP 200), Planner `Gmail / Tickets` filter (`2` items), creating annual birthday `"Alan Sister Birthday"` (`Birthday`, `1440m reminder`, HTTP 200), creating synced task `"Submit Passport Renewal"` (`GCal Synced` badge + synced calendar entry, HTTP 200), Settings `"Two-Way Push Active"` + `"Sync Now"` (HTTP 200), `0` horizontal overflow on `1280x800` and `360x800`, and `0` uncaught console or HTTP `>= 400` errors.
 
 ---
 
@@ -95,9 +104,12 @@ All foundational Phase 1–4 architecture remains intact on this branch:
    npm run test:emulator
    ```
    Confirm `tests/emulator.rules.test.ts` passes cleanly on your machine.
-2. **Verify Firebase Auth Console Settings**:
+2. **Verify Firebase Auth & Google Calendar Settings**:
    - Ensure **Email/Password** provider is disabled and **Google** sign-in + authorized domain `alan-personal-tracker-app.vercel.app` remain active.
-3. **Review Commits Before Merging to `main` / Pushing**:
+   - In Google Calendar on the web (**Settings -> Events from Gmail**), ensure *"Show events automatically created by Gmail in my calendar"* is enabled so ticket/booking emails from Gmail/Gemini/Wallet confirmations appear in Google Calendar and sync to the app.
+3. **Reconnect Google Calendar Once After Deploying**:
+   - Open your live app -> **Settings -> Google Calendar Two-Way Sync** -> click **Reconnect Google Calendar** once so the OAuth refresh token upgrades from read-only (`calendar.readonly`) to two-way (`calendar.events`), enabling direct event, birthday, and Planner task pushes from the app.
+4. **Review Commits Before Merging to `main` / Pushing**:
    ```powershell
    git log --oneline main..feat/meetings-and-habit-polish
    ```
@@ -124,9 +136,9 @@ Follow this exact sequence when deploying updates from `feat/meetings-and-habit-
    ```powershell
    firebase deploy --only firestore:rules
    ```
-   Enables validated rules for `meetings/`, `meetingSettings/`, `projects/`, `expenses/`, `expenseRecurrences/`, `expenseSettings/`, extended `dayNotes/`, updated `habits/`, `tasks/` & `goals/`, and `achievements/`, while maintaining `allow delete: if false` on `habitLogs`, `projects`, `yearSummaries`, `weeklyReviews`, and `logs`.
+   Enables validated rules for `meetings/`, `meetingSettings/`, two-way `tasks/`, `calendarEvents/` (`isFromGmail`, `eventType`, `reminderMinutes`), `calendarMeta/` (`canWrite`), `projects/`, `expenses/`, `expenseRecurrences/`, `expenseSettings/`, extended `dayNotes/`, updated `habits/` & `goals/`, and `achievements/`, while maintaining `allow delete: if false` on `habitLogs`, `projects`, `yearSummaries`, `weeklyReviews`, and `logs`.
 6. **Production Smoke Check**:
-   - Sign in as `alansahai123@gmail.com`, verify Portfolio shows no private module data or habit Delete buttons, and verify Habit counter edits, Meetings custom category creation, and `.png`/`.pdf` exports.
+   - Sign in as `alansahai123@gmail.com`, reconnect Google Calendar once in Settings (`Two-Way Push Active`), verify Portfolio shows no private module data or habit Delete buttons, test creating a Calendar Event / Annual Birthday / GCal-synced Planner Task, verify Gmail/ticket events render with badges, and confirm Habit counter edits and Meetings `.png`/`.pdf` exports.
 
 ### Non-Destructive Rollback Procedure
 1. **Take Backup Snapshot Before Reverting**: Run `node scripts/export-backup.mjs` so no newly created `meetings`, `meetingSettings`, `projects`, `expenses`, `dayNotes`, `achievements`, or `habitLogs` are lost.

@@ -171,6 +171,9 @@ export interface PlannerTask {
   projectId?: string | null;
   isReminder?: boolean;
   reminderMinutesBefore?: number | null;
+  syncToGoogleCalendar?: boolean;
+  googleEventId?: string | null;
+  googleCalendarId?: string | null;
   recurrence?: TaskRecurrence;
   snoozedUntil?: string | null; // YYYY-MM-DD local date or null
   subtasks?: TaskSubtask[];
@@ -312,6 +315,9 @@ export interface CalendarEvent {
   endDateTime: string | null;
   isBirthday: boolean;
   isHoliday?: boolean;
+  isFromGmail?: boolean;
+  eventType?: string;
+  reminderMinutes?: number | null;
   status: CalendarEventStatus;
   htmlLink: string | null;
   updatedAt: string;
@@ -320,6 +326,7 @@ export interface CalendarEvent {
 export interface GoogleCalendarStatus {
   schemaVersion: number;
   connected: boolean;
+  canWrite?: boolean;
   email: string | null;
   lastSyncedAt: string | null;
   lastSyncError: string | null;

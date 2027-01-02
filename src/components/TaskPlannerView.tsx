@@ -16,6 +16,7 @@ import {
   PRIORITY_BADGE,
   TaskEditorModal,
 } from "./TaskEditorModal";
+import { CalendarEventCreatorModal } from "./CalendarEventCreatorModal";
 import { generateTasksIcs } from "@/lib/ics";
 import { triggerFileDownload } from "@/lib/download";
 import {
@@ -38,6 +39,7 @@ import {
   ExternalLink,
   FolderGit2,
   ListTodo,
+  Mail,
   Plus,
   RefreshCw,
   Repeat,
@@ -48,7 +50,7 @@ import {
 } from "lucide-react";
 
 type CalendarRangeMode = "14d" | "30d" | "month" | "year" | "past" | "date";
-type CalendarTypeFilter = "all" | "events" | "birthdays" | "holidays";
+type CalendarTypeFilter = "all" | "events" | "gmail" | "birthdays" | "holidays";
 
 export function TaskPlannerView({
   onOpenSettings,
@@ -73,6 +75,7 @@ export function TaskPlannerView({
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<PlannerTask | null>(null);
   const [defaultReminder, setDefaultReminder] = useState(false);
+  const [eventCreatorOpen, setEventCreatorOpen] = useState(false);
 
   const todayKey = toLocalDateKey(new Date());
   const [calRange, setCalRange] = useState<CalendarRangeMode>("14d");
@@ -103,15 +106,18 @@ export function TaskPlannerView({
   const calendarCounts = useMemo(() => {
     let birthdays = 0;
     let holidays = 0;
+    let gmail = 0;
     let regular = 0;
     for (const ev of rangedCalendarEvents) {
       if (ev.isBirthday) birthdays++;
       else if (ev.isHoliday) holidays++;
+      else if (ev.isFromGmail) gmail++;
       else regular++;
     }
     return {
       all: rangedCalendarEvents.length,
       events: regular,
+      gmail,
       birthdays,
       holidays,
     };
@@ -123,7 +129,12 @@ export function TaskPlannerView({
       if (calType === "birthdays" && !ev.isBirthday) return false;
       if (calType === "holidays" && (!ev.isHoliday || ev.isBirthday))
         return false;
-      if (calType === "events" && (ev.isBirthday || ev.isHoliday))
+      if (calType === "gmail" && (!ev.isFromGmail || ev.isBirthday || ev.isHoliday))
+        return false;
+      if (
+        calType === "events" &&
+        (ev.isBirthday || ev.isHoliday || ev.isFromGmail)
+      )
         return false;
       if (!q) return true;
       return (
@@ -366,6 +377,12 @@ export function TaskPlannerView({
                       {formatReminderLeadLabel(task.reminderMinutesBefore)}
                     </span>
                   )}
+                  {(task.googleEventId || task.syncToGoogleCalendar) && (
+                    <span className="inline-flex min-h-[22px] items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--tone-sky)]">
+                      <Calendar className="h-2.5 w-2.5" />
+                      {task.googleEventId ? "GCal Synced" : "GCal"}
+                    </span>
+                  )}
                   {task.recurrence && task.recurrence !== "none" && (
                     <span className="inline-flex min-h-[22px] items-center gap-1 rounded-md border border-sky-500/20 bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--tone-sky)]">
                       <Repeat className="h-2.5 w-2.5" />
@@ -557,19 +574,29 @@ export function TaskPlannerView({
               total synced)
             </p>
           </div>
-          {googleCalendarStatus.connected && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={calendarSyncing}
-              onClick={() => syncGoogleCalendar(false).catch(() => {})}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-emerald-500/40 disabled:opacity-50"
+              onClick={() => setEventCreatorOpen(true)}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-medium text-[var(--tone-sky)] hover:bg-sky-500/20"
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${calendarSyncing ? "animate-spin" : ""}`}
-              />
-              {calendarSyncing ? "Syncing..." : "Sync Calendar"}
+              <Plus className="h-3.5 w-3.5" />
+              Event / Birthday
             </button>
-          )}
+            {googleCalendarStatus.connected && (
+              <button
+                type="button"
+                disabled={calendarSyncing}
+                onClick={() => syncGoogleCalendar(false).catch(() => {})}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-emerald-500/40 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${calendarSyncing ? "animate-spin" : ""}`}
+                />
+                {calendarSyncing ? "Syncing..." : "Sync Calendar"}
+              </button>
+            )}
+          </div>
         </div>
 
         {(googleCalendarStatus.connected || calendarEvents.length > 0) && (
@@ -660,6 +687,10 @@ export function TaskPlannerView({
                   { id: "all", label: `All (${calendarCounts.all})` },
                   { id: "events", label: `Events (${calendarCounts.events})` },
                   {
+                    id: "gmail",
+                    label: `Gmail / Tickets (${calendarCounts.gmail})`,
+                  },
+                  {
                     id: "birthdays",
                     label: `Birthdays (${calendarCounts.birthdays})`,
                   },
@@ -721,6 +752,10 @@ export function TaskPlannerView({
                     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[var(--tone-amber)]">
                       <Cake className="h-4 w-4" />
                     </span>
+                  ) : ev.isFromGmail ? (
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-[var(--tone-amber)]">
+                      <Mail className="h-4 w-4" />
+                    </span>
                   ) : ev.isHoliday ? (
                     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-[var(--tone-green)]">
                       <Sparkles className="h-4 w-4" />
@@ -738,9 +773,19 @@ export function TaskPlannerView({
                           Birthday
                         </span>
                       )}
+                      {ev.isFromGmail && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
+                          From Gmail / Ticket
+                        </span>
+                      )}
                       {ev.isHoliday && !ev.isBirthday && (
                         <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-green)]">
                           Festival / Holiday
+                        </span>
+                      )}
+                      {typeof ev.reminderMinutes === "number" && (
+                        <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-[var(--tone-amber)]">
+                          {ev.reminderMinutes}m reminder
                         </span>
                       )}
                       <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
@@ -779,6 +824,12 @@ export function TaskPlannerView({
         onClose={() => setEditorOpen(false)}
         editingTask={editingTask}
         defaultIsReminder={defaultReminder}
+      />
+
+      <CalendarEventCreatorModal
+        open={eventCreatorOpen}
+        onClose={() => setEventCreatorOpen(false)}
+        onOpenSettings={onOpenSettings}
       />
     </div>
   );
