@@ -995,10 +995,12 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       setDoc(doc(db, "users", OWNER_UID, "tasks", "task-gcal-sync"), {
         schemaVersion: 2,
         title: "Deploy Two-Way Calendar",
+        description: "",
         tag: "Work",
         deadline: "2027-02-20",
         priority: "high",
         completed: false,
+        completedAt: null,
         syncToGoogleCalendar: true,
         googleEventId: "gcal_ev_task_1",
         googleCalendarId: "primary",
@@ -1010,11 +1012,14 @@ describe("Firestore Security Rules, V1 Compatibility, Migration, Backup Restore 
       setDoc(doc(db, "users", OWNER_UID, "tasks", "task-gcal-bad"), {
         schemaVersion: 2,
         title: "Bad GCal Flag",
+        description: "",
         tag: "Work",
         deadline: "2027-02-20",
         priority: "low",
         completed: false,
+        completedAt: null,
         syncToGoogleCalendar: "yes",
+        createdAt: "2027-01-02T10:00:00.000Z",
       })
     );
 
