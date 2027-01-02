@@ -426,7 +426,9 @@ function AppShell() {
         </div>
       )}
 
-      <NotificationBar onGoToTasks={() => selectTab("tasks")} />
+      <NotificationBar
+        onGoToTasks={activeTab === "tasks" ? undefined : () => selectTab("tasks")}
+      />
 
       <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-3 py-4 sm:px-4 sm:py-5">
         <FocusTimerBanner />
@@ -444,7 +446,9 @@ function AppShell() {
               <DashboardView onNavigate={selectTab} />
             )}
             {activeTab === "habits" && <HabitTrackerView />}
-            {activeTab === "tasks" && <TaskPlannerView />}
+            {activeTab === "tasks" && (
+              <TaskPlannerView onOpenSettings={() => selectTab("settings")} />
+            )}
             {activeTab === "projects" && <ProjectsView />}
             {activeTab === "expenses" && <ExpensesView />}
             {activeTab === "diary" && <DiaryView />}

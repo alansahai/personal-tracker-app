@@ -471,19 +471,19 @@ export function TodayView({
 
       {(googleCalendarStatus.connected || todayCalendarEvents.length > 0) && (
         <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-[var(--tone-sky)]" />
+              <Calendar className="h-4 w-4 shrink-0 text-[var(--tone-sky)]" />
               <h2 className="text-sm font-semibold">
                 Today&apos;s Calendar, Birthdays &amp; Festivals ({todayCalendarEvents.length})
               </h2>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
               <button
                 type="button"
                 disabled={calendarSyncing}
                 onClick={() => syncGoogleCalendar(false).catch(() => {})}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3 w-3 ${calendarSyncing ? "animate-spin" : ""}`}
@@ -493,7 +493,7 @@ export function TodayView({
               <button
                 type="button"
                 onClick={() => onNavigate("tasks")}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--tone-sky)] hover:underline"
+                className="inline-flex min-h-[30px] items-center gap-1 text-xs font-medium text-[var(--tone-sky)] hover:underline"
               >
                 All Dates
                 <ArrowRight className="h-3.5 w-3.5" />

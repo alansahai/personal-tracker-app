@@ -50,7 +50,11 @@ import {
 type CalendarRangeMode = "14d" | "30d" | "month" | "year" | "past" | "date";
 type CalendarTypeFilter = "all" | "events" | "birthdays" | "holidays";
 
-export function TaskPlannerView() {
+export function TaskPlannerView({
+  onOpenSettings,
+}: {
+  onOpenSettings?: () => void;
+} = {}) {
   const {
     tasks,
     projects,
@@ -214,8 +218,8 @@ export function TaskPlannerView() {
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
           {(
             [
               {
@@ -232,7 +236,7 @@ export function TaskPlannerView() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
+              className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
                 tab === item.id
                   ? "bg-[var(--bg-surface)] text-[var(--text-primary)] ring-1 ring-[var(--border-default)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -243,10 +247,10 @@ export function TaskPlannerView() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
           <label
             htmlFor="planner-scope-filter"
-            className="text-xs text-[var(--text-secondary)]"
+            className="shrink-0 text-xs text-[var(--text-secondary)]"
           >
             Scope
           </label>
@@ -254,7 +258,7 @@ export function TaskPlannerView() {
             id="planner-scope-filter"
             value={scopeFilter}
             onChange={(e) => setScopeFilter(e.target.value)}
-            className="min-h-[36px] rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+            className="min-h-[38px] min-w-0 flex-1 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] sm:flex-initial"
           >
             <option value="all">All tasks &amp; projects</option>
             <option value="personal">Personal only</option>
@@ -297,32 +301,32 @@ export function TaskPlannerView() {
             return (
               <div
                 key={task.id}
-                className="flex flex-col gap-3 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--text-secondary)]/50 sm:flex-row sm:items-start sm:justify-between sm:p-5"
+                className="space-y-2.5 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 transition hover:border-[var(--text-secondary)]/50 sm:p-5"
               >
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      toggleTaskComplete(task.id, !task.completed).catch(
-                        () => {}
-                      )
-                    }
-                    aria-label={
-                      task.completed ? "Mark incomplete" : "Mark complete"
-                    }
-                    className="mt-0.5 flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--tone-green)]"
-                  >
-                    {task.completed ? (
-                      <CheckCircle2 className="h-5 w-5 text-[var(--tone-green)]" />
-                    ) : (
-                      <Circle className="h-5 w-5" />
-                    )}
-                  </button>
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toggleTaskComplete(task.id, !task.completed).catch(
+                          () => {}
+                        )
+                      }
+                      aria-label={
+                        task.completed ? "Mark incomplete" : "Mark complete"
+                      }
+                      className="mt-0.5 flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center text-[var(--text-secondary)] hover:text-[var(--tone-green)]"
+                    >
+                      {task.completed ? (
+                        <CheckCircle2 className="h-5 w-5 text-[var(--tone-green)]" />
+                      ) : (
+                        <Circle className="h-5 w-5" />
+                      )}
+                    </button>
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="min-w-0 flex-1">
                       <h3
-                        className={`text-sm font-semibold ${
+                        className={`text-sm font-semibold leading-snug ${
                           task.completed
                             ? "line-through text-[var(--text-secondary)]"
                             : ""
@@ -330,198 +334,207 @@ export function TaskPlannerView() {
                       >
                         {task.title}
                       </h3>
-                      <span
-                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${PRIORITY_BADGE[task.priority]}`}
-                      >
-                        {task.priority}
-                      </span>
-                      <span className="rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                        {task.tag}
-                      </span>
-                      {projectName && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-[var(--tone-green)]">
-                          <FolderGit2 className="h-2.5 w-2.5" />
-                          {projectName}
-                        </span>
-                      )}
-                      {task.isReminder && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
-                          <Bell className="h-2.5 w-2.5" />
-                          {formatReminderLeadLabel(task.reminderMinutesBefore)}
-                        </span>
-                      )}
-                      {task.recurrence && task.recurrence !== "none" && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] text-[var(--tone-sky)]">
-                          <Repeat className="h-2.5 w-2.5" />
-                          {task.recurrence}
-                        </span>
-                      )}
-                      {isSnoozed && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] text-[var(--tone-amber)]">
-                          <AlarmClock className="h-2.5 w-2.5" />
-                          Snoozed → {task.snoozedUntil}
-                        </span>
-                      )}
-                    </div>
-
-                    {task.description && (
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        {task.description}
-                      </p>
-                    )}
-
-                    {/* Subtasks checklist */}
-                    {taskSubtasks.length > 0 && (
-                      <div className="mt-2.5 space-y-1.5 border-l-2 border-[var(--border-default)] pl-3">
-                        <p className="font-mono-num text-[10px] text-[var(--text-secondary)]">
-                          Subtasks {doneSubtasks}/{taskSubtasks.length}
+                      {task.description && (
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                          {task.description}
                         </p>
-                        {taskSubtasks.map((st) => (
-                          <label
-                            key={st.id}
-                            className="flex cursor-pointer items-center gap-2 text-xs"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={st.done}
-                              onChange={() =>
-                                toggleSubtask(task.id, st.id).catch(() => {})
-                              }
-                              className="h-4 w-4 rounded accent-emerald-500"
-                            />
-                            <span
-                              className={
-                                st.done
-                                  ? "line-through text-[var(--text-secondary)]"
-                                  : ""
-                              }
-                            >
-                              {st.title}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1.5">
-                        <CalendarClock
-                          className={`h-3.5 w-3.5 ${
-                            task.completed
-                              ? "text-[var(--text-secondary)]"
-                              : status.urgency === "overdue"
-                              ? "text-[var(--tone-rose)]"
-                              : status.urgency === "today"
-                              ? "text-[var(--tone-amber)]"
-                              : status.urgency === "soon"
-                              ? "text-[var(--tone-sky)]"
-                              : "text-[var(--text-secondary)]"
-                          }`}
-                        />
-                        <span className="font-mono-num text-[var(--text-secondary)]">
-                          {formatShortDate(task.deadline.split("T")[0])}
-                          {task.deadline.includes("T")
-                            ? ` ${task.deadline.split("T")[1]}`
-                            : ""}
-                        </span>
-                        {!task.completed && (
-                          <span
-                            className={`font-medium ${
-                              status.urgency === "overdue"
-                                ? "text-[var(--tone-rose)]"
-                                : status.urgency === "today"
-                                ? "text-[var(--tone-amber)]"
-                                : status.urgency === "soon"
-                                ? "text-[var(--tone-sky)]"
-                                : "text-[var(--text-secondary)]"
-                            }`}
-                          >
-                            · {status.label}
-                          </span>
-                        )}
-                      </span>
-
-                      {!task.completed && (
-                        <span className="flex items-center gap-1">
-                          {isSnoozed ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                snoozeTask(task.id, null).catch(() => {})
-                              }
-                              className="min-h-[28px] rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[11px] hover:border-[var(--tone-sky)]"
-                            >
-                              Unsnooze
-                            </button>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  snoozeTask(
-                                    task.id,
-                                    addCalendarDays(todayKey, 1)
-                                  ).catch(() => {})
-                                }
-                                className="min-h-[28px] rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                              >
-                                Snooze +1d
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  snoozeTask(
-                                    task.id,
-                                    addCalendarDays(todayKey, 3)
-                                  ).catch(() => {})
-                                }
-                                className="min-h-[28px] rounded-md border border-[var(--border-default)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                              >
-                                +3d
-                              </button>
-                            </>
-                          )}
-                        </span>
                       )}
                     </div>
                   </div>
+
+                  <span
+                    className={`inline-flex min-h-[22px] shrink-0 items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase leading-none ${PRIORITY_BADGE[task.priority]}`}
+                  >
+                    {task.priority}
+                  </span>
                 </div>
 
-                <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-[var(--border-muted)] pt-2.5 sm:border-0 sm:pt-0">
-                  {!task.completed && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        startFocusSession({
-                          targetType: "task",
-                          targetId: task.id,
-                          targetTitle: task.title,
-                          targetDateKey: todayKey,
-                          minutes: 25,
-                        })
-                      }
-                      aria-label={`Focus 25m on ${task.title}`}
-                      className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--tone-sky)] hover:bg-sky-500/10 sm:border-0 sm:bg-transparent"
-                    >
-                      <Timer className="h-3.5 w-3.5" />
-                    </button>
+                {/* Metadata badges aligned consistently */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex min-h-[22px] items-center rounded-md border border-[var(--border-muted)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--text-secondary)]">
+                    {task.tag}
+                  </span>
+                  {projectName && (
+                    <span className="inline-flex min-h-[22px] items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--tone-green)]">
+                      <FolderGit2 className="h-2.5 w-2.5" />
+                      {projectName}
+                    </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => openEditTask(task)}
-                    aria-label={`Edit ${task.title}`}
-                    className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:border-0 sm:bg-transparent"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteTask(task.id).catch(() => {})}
-                    aria-label={`Delete ${task.title}`}
-                    className="flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--tone-rose)] sm:border-0 sm:bg-transparent"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {task.isReminder && (
+                    <span className="inline-flex min-h-[22px] items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--tone-amber)]">
+                      <Bell className="h-2.5 w-2.5" />
+                      {formatReminderLeadLabel(task.reminderMinutesBefore)}
+                    </span>
+                  )}
+                  {task.recurrence && task.recurrence !== "none" && (
+                    <span className="inline-flex min-h-[22px] items-center gap-1 rounded-md border border-sky-500/20 bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--tone-sky)]">
+                      <Repeat className="h-2.5 w-2.5" />
+                      {task.recurrence}
+                    </span>
+                  )}
+                  {isSnoozed && (
+                    <span className="inline-flex min-h-[22px] items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--tone-amber)]">
+                      <AlarmClock className="h-2.5 w-2.5" />
+                      Snoozed → {task.snoozedUntil}
+                    </span>
+                  )}
+                </div>
+
+                {/* Subtasks checklist */}
+                {taskSubtasks.length > 0 && (
+                  <div className="space-y-1.5 border-l-2 border-[var(--border-default)] pl-3">
+                    <p className="font-mono-num text-[10px] text-[var(--text-secondary)]">
+                      Subtasks {doneSubtasks}/{taskSubtasks.length}
+                    </p>
+                    {taskSubtasks.map((st) => (
+                      <label
+                        key={st.id}
+                        className="flex cursor-pointer items-center gap-2 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={st.done}
+                          onChange={() =>
+                            toggleSubtask(task.id, st.id).catch(() => {})
+                          }
+                          className="h-4 w-4 rounded accent-emerald-500"
+                        />
+                        <span
+                          className={
+                            st.done
+                              ? "line-through text-[var(--text-secondary)]"
+                              : ""
+                          }
+                        >
+                          {st.title}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                {/* Unified deadline + footer actions row */}
+                <div className="flex flex-col gap-2 border-t border-[var(--border-muted)] pt-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex flex-wrap items-center gap-1.5">
+                    <CalendarClock
+                      className={`h-3.5 w-3.5 ${
+                        task.completed
+                          ? "text-[var(--text-secondary)]"
+                          : status.urgency === "overdue"
+                          ? "text-[var(--tone-rose)]"
+                          : status.urgency === "today"
+                          ? "text-[var(--tone-amber)]"
+                          : status.urgency === "soon"
+                          ? "text-[var(--tone-sky)]"
+                          : "text-[var(--text-secondary)]"
+                      }`}
+                    />
+                    <span className="font-mono-num text-[var(--text-secondary)]">
+                      {formatShortDate(task.deadline.split("T")[0])}
+                      {task.deadline.includes("T")
+                        ? ` ${task.deadline.split("T")[1]}`
+                        : ""}
+                    </span>
+                    {!task.completed && (
+                      <span
+                        className={`font-medium ${
+                          status.urgency === "overdue"
+                            ? "text-[var(--tone-rose)]"
+                            : status.urgency === "today"
+                            ? "text-[var(--tone-amber)]"
+                            : status.urgency === "soon"
+                            ? "text-[var(--tone-sky)]"
+                            : "text-[var(--text-secondary)]"
+                        }`}
+                      >
+                        · {status.label}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 sm:justify-end">
+                    {!task.completed ? (
+                      <span className="flex items-center gap-1.5">
+                        {isSnoozed ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              snoozeTask(task.id, null).catch(() => {})
+                            }
+                            className="min-h-[32px] rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] hover:border-[var(--tone-sky)]"
+                          >
+                            Unsnooze
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                snoozeTask(
+                                  task.id,
+                                  addCalendarDays(todayKey, 1)
+                                ).catch(() => {})
+                              }
+                              className="min-h-[32px] rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            >
+                              Snooze +1d
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                snoozeTask(
+                                  task.id,
+                                  addCalendarDays(todayKey, 3)
+                                ).catch(() => {})
+                              }
+                              className="min-h-[32px] rounded-lg border border-[var(--border-default)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            >
+                              +3d
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {!task.completed && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startFocusSession({
+                              targetType: "task",
+                              targetId: task.id,
+                              targetTitle: task.title,
+                              targetDateKey: todayKey,
+                              minutes: 25,
+                            })
+                          }
+                          aria-label={`Focus 25m on ${task.title}`}
+                          className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--tone-sky)] hover:bg-sky-500/10 sm:border-0 sm:bg-transparent"
+                        >
+                          <Timer className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditTask(task)}
+                        aria-label={`Edit ${task.title}`}
+                        className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:border-0 sm:bg-transparent"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteTask(task.id).catch(() => {})}
+                        aria-label={`Delete ${task.title}`}
+                        className="flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-1.5 text-[var(--text-secondary)] hover:bg-rose-500/10 hover:text-[var(--tone-rose)] sm:border-0 sm:bg-transparent"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             );
@@ -676,9 +689,19 @@ export function TaskPlannerView() {
         {!googleCalendarStatus.connected && calendarEvents.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 py-4 text-center text-xs text-[var(--text-secondary)]">
             Connect Google Calendar in{" "}
-            <span className="font-semibold text-[var(--text-primary)]">
-              Settings -&gt; Google Calendar Live Sync
-            </span>{" "}
+            {onOpenSettings ? (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="font-semibold text-[var(--tone-sky)] underline hover:text-[var(--text-primary)]"
+              >
+                Settings -&gt; Google Calendar Live Sync
+              </button>
+            ) : (
+              <span className="font-semibold text-[var(--text-primary)]">
+                Settings -&gt; Google Calendar Live Sync
+              </span>
+            )}{" "}
             to automatically stream events, birthdays, and Indian festivals here
             in real time.
           </p>

@@ -141,7 +141,7 @@ export function NotificationBar({
               <button
                 type="button"
                 onClick={onGoToTasks}
-                className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium transition hover:border-emerald-500/40"
+                className="inline-flex min-h-[30px] items-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium transition hover:border-emerald-500/40"
               >
                 Open Planner
               </button>
@@ -150,7 +150,7 @@ export function NotificationBar({
               type="button"
               onClick={() => setExpanded((v) => !v)}
               aria-expanded={expanded}
-              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-transparent px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             >
               {expanded ? "Hide" : "Details"}
               {expanded ? (
@@ -167,27 +167,33 @@ export function NotificationBar({
             {todayCalendarEvents.map((ev) => (
               <li
                 key={ev.id}
-                className="flex flex-col gap-2 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-2 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex min-w-0 items-center gap-2">
-                  {ev.isBirthday ? (
-                    <Cake className="h-3.5 w-3.5 shrink-0 text-[var(--tone-amber)]" />
-                  ) : ev.isHoliday ? (
-                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--tone-green)]" />
-                  ) : (
-                    <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--tone-sky)]" />
-                  )}
-                  <span className="truncate font-medium">{ev.title}</span>
-                  <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                    {formatCalendarEventTimeRange(ev)}
-                  </span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-start gap-2">
+                    {ev.isBirthday ? (
+                      <Cake className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--tone-amber)]" />
+                    ) : ev.isHoliday ? (
+                      <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--tone-green)]" />
+                    ) : (
+                      <Calendar className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--tone-sky)]" />
+                    )}
+                    <span className="break-words font-medium leading-snug text-[var(--text-primary)]">
+                      {ev.title}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                      {formatCalendarEventTimeRange(ev)}
+                    </span>
+                  </div>
                 </div>
                 {ev.htmlLink && (
                   <a
                     href={ev.htmlLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--tone-sky)] hover:underline"
+                    className="inline-flex shrink-0 items-center justify-end gap-1 pl-5 text-[11px] font-medium text-[var(--tone-sky)] hover:underline sm:pl-0"
                   >
                     Open
                     <ExternalLink className="h-3 w-3" />
@@ -198,34 +204,40 @@ export function NotificationBar({
             {urgentTasks.map(({ task, status }) => (
               <li
                 key={task.id}
-                className="flex flex-col gap-2 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:py-2"
+                className="flex flex-col gap-2.5 rounded-lg bg-[var(--bg-surface)]/90 px-3 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
               >
-                <div className="flex min-w-0 items-center gap-2">
-                  <Clock
-                    className={`h-3.5 w-3.5 shrink-0 ${
-                      status.urgency === "overdue"
-                        ? "text-[var(--tone-rose)]"
-                        : status.urgency === "today"
-                        ? "text-[var(--tone-amber)]"
-                        : "text-[var(--tone-sky)]"
-                    }`}
-                  />
-                  <span className="truncate font-medium">{task.title}</span>
-                  {task.isReminder && (
-                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
-                      Reminder
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-start gap-2">
+                    <Clock
+                      className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                        status.urgency === "overdue"
+                          ? "text-[var(--tone-rose)]"
+                          : status.urgency === "today"
+                          ? "text-[var(--tone-amber)]"
+                          : "text-[var(--tone-sky)]"
+                      }`}
+                    />
+                    <span className="break-words font-medium leading-snug text-[var(--text-primary)]">
+                      {task.title}
                     </span>
-                  )}
-                  {task.projectId && projectNames.get(task.projectId) && (
-                    <span className="shrink-0 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-green)]">
-                      {projectNames.get(task.projectId)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pl-5">
+                    {task.isReminder && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-amber)]">
+                        Reminder
+                      </span>
+                    )}
+                    {task.projectId && projectNames.get(task.projectId) && (
+                      <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--tone-green)]">
+                        {projectNames.get(task.projectId)}
+                      </span>
+                    )}
+                    <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                      {status.label}
                     </span>
-                  )}
-                  <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
-                    {status.label}
-                  </span>
+                  </div>
                 </div>
-                <div className="flex shrink-0 items-center justify-end gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5 sm:flex sm:shrink-0 sm:items-center sm:justify-end">
                   <button
                     type="button"
                     onClick={() =>
@@ -233,7 +245,7 @@ export function NotificationBar({
                         () => {}
                       )
                     }
-                    className="flex min-h-[32px] items-center gap-1 rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="flex min-h-[32px] items-center justify-center gap-1 rounded-md border border-[var(--border-default)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   >
                     <AlarmClock className="h-3 w-3" />
                     +1d
@@ -243,7 +255,7 @@ export function NotificationBar({
                     onClick={() =>
                       toggleTaskComplete(task.id, true).catch(() => {})
                     }
-                    className="flex min-h-[32px] items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-[var(--tone-green)] hover:bg-emerald-500/20"
+                    className="flex min-h-[32px] items-center justify-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-[var(--tone-green)] hover:bg-emerald-500/20"
                   >
                     <CheckCircle2 className="h-3 w-3" />
                     Done
